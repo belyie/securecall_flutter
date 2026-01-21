@@ -26,7 +26,7 @@ dependencies:
   web_socket_channel: ^2.4.0
   
   # WebRTC
-  flutter_webrtc: ^0.10.0
+  flutter_webrtc: ^1.2.1
   
   # Cryptography
   cryptography: ^2.7.0
