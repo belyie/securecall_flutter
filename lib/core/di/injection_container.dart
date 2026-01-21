@@ -12,8 +12,13 @@ import '../../domain/usecases/auth/logout_usecase.dart';
 import '../../domain/usecases/auth/get_current_user_usecase.dart';
 import '../../presentation/blocs/auth/auth_bloc.dart';
 import '../../presentation/blocs/auth/auth_event.dart';
+import '../../presentation/blocs/call/call_bloc.dart';
+import '../../presentation/blocs/chat/chat_bloc.dart';
+import '../../presentation/blocs/user/user_bloc.dart';
 import '../auth/token_manager.dart';
 import '../constants/app_constants.dart';
+import '../network/signaling_client.dart';
+import '../../features/call/webrtc_service.dart';
 
 final sl = GetIt.instance;
 
@@ -69,6 +74,16 @@ void _initCore() {
   sl.registerLazySingleton<DioClient>(
     () => DioClient(baseUrl: AppConstants.messageServerUrl),
     instanceName: 'messageClient',
+  );
+  
+  // Signaling Client
+  sl.registerLazySingleton<SignalingClient>(
+    () => SignalingClient(serverUrl: AppConstants.signalingServerUrl),
+  );
+  
+  // WebRTC Service
+  sl.registerLazySingleton<WebRTCService>(
+    () => WebRTCService(sl<SignalingClient>()),
   );
 }
 
@@ -145,6 +160,25 @@ void _initBlocs() {
       registerUseCase: sl(),
       logoutUseCase: sl(),
       getCurrentUserUseCase: sl(),
+    ),
+  );
+
+  sl.registerFactory(
+    () => CallBloc(
+      webrtcService: sl(),
+      signaling: sl(),
+    ),
+  );
+
+  sl.registerFactory(
+    () => ChatBloc(
+      signaling: sl(),
+    ),
+  );
+
+  sl.registerFactory(
+    () => UserBloc(
+      authRemoteDataSource: sl(),
     ),
   );
 }

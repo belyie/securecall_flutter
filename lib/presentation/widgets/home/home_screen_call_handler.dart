@@ -1,0 +1,77 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../core/di/injection_container.dart' as di;
+import '../../../features/call/call_screen.dart';
+import '../../../features/call/webrtc_service.dart';
+import '../../blocs/call/call_bloc.dart';
+import '../../blocs/call/call_event.dart';
+import '../../blocs/call/call_state.dart';
+import 'incoming_call_dialog.dart';
+
+/// Handles call state changes and navigation
+/// Separated for better code organization and testability
+class HomeScreenCallHandler {
+  static void handleCallState(BuildContext context, CallState state) {
+    if (state.status == CallStateStatus.ringing && state.isIncoming) {
+      _showIncomingCallDialog(context, state);
+    } else if (state.status == CallStateStatus.connecting ||
+        state.status == CallStateStatus.connected) {
+      if (state.peerId != null && state.peerName != null) {
+        _navigateToCallScreen(
+          context,
+          peerId: state.peerId!,
+          peerName: state.peerName!,
+          isVideo: state.isVideo,
+          isIncoming: state.isIncoming,
+        );
+      }
+    }
+  }
+
+  static void _showIncomingCallDialog(BuildContext context, CallState state) {
+    if (state.peerId == null || state.peerName == null) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => IncomingCallDialog(
+        callerId: state.peerId!,
+        callerName: state.peerName!,
+        isVideo: state.isVideo,
+        onAccept: () {
+          Navigator.of(dialogContext).pop();
+          context.read<CallBloc>().add(
+                CallAcceptRequested(isVideo: state.isVideo),
+              );
+        },
+        onReject: () {
+          Navigator.of(dialogContext).pop();
+          context.read<CallBloc>().add(const CallRejectRequested());
+        },
+      ),
+    );
+  }
+
+  static void _navigateToCallScreen(
+    BuildContext context, {
+    required String peerId,
+    required String peerName,
+    required bool isVideo,
+    required bool isIncoming,
+  }) {
+    final webrtcService = di.sl<WebRTCService>();
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (context) => BlocProvider.value(
+          value: context.read<CallBloc>(),
+          child: CallScreen(
+            webrtcService: webrtcService,
+            peerName: peerName,
+            isVideo: isVideo,
+            isIncoming: isIncoming,
+          ),
+        ),
+      ),
+    );
+  }
+}

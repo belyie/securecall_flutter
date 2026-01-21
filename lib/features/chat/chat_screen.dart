@@ -1,7 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:securecall_flutter/core/crypto/protocol.dart';
+import '../../presentation/blocs/chat/chat_bloc.dart';
+import '../../presentation/blocs/chat/chat_event.dart';
+import '../../presentation/blocs/chat/chat_state.dart';
 
 class ChatMessage {
   final String id;
@@ -26,6 +31,7 @@ class ChatMessage {
 class ChatScreen extends StatefulWidget {
   final String peerId;
   final String peerName;
+  final String username;
   final SecureSession? session;
   final VoidCallback onVideoCall;
   final VoidCallback onAudioCall;
@@ -34,6 +40,7 @@ class ChatScreen extends StatefulWidget {
     super.key,
     required this.peerId,
     required this.peerName,
+    required this.username,
     this.session,
     required this.onVideoCall,
     required this.onAudioCall,
@@ -46,33 +53,12 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
-  final List<ChatMessage> _messages = [];
-  bool _isLoading = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadMessages();
-  }
 
   @override
   void dispose() {
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
-  }
-
-  Future<void> _loadMessages() async {
-    setState(() {
-      _isLoading = true;
-    });
-
-    // TODO: Load messages from server and decrypt
-    await Future.delayed(const Duration(milliseconds: 500));
-
-    setState(() {
-      _isLoading = false;
-    });
   }
 
   Future<void> _sendMessage() async {
@@ -106,7 +92,24 @@ class _ChatScreenState extends State<ChatScreen> {
 
     _scrollToBottom();
 
-    // TODO: Send encrypted message to server
+    // Send message via signaling
+    if (_signaling != null) {
+      try {
+        _signaling!.sendChatMessage(
+          widget.peerId,
+          text,
+          // TODO: Add encrypted content when session exists
+        );
+      } catch (e) {
+        print('Error sending message: $e');
+        // Show error to user
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Ошибка отправки сообщения: $e')),
+          );
+        }
+      }
+    }
   }
 
   void _scrollToBottom() {
@@ -123,49 +126,51 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 0,
-        title: Row(
-          children: [
-            CircleAvatar(
-              backgroundColor: Theme.of(context).colorScheme.primary,
-              child: Text(
-                widget.peerName[0].toUpperCase(),
-                style: const TextStyle(color: Colors.white),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    widget.peerName,
-                    style: const TextStyle(fontSize: 16),
+    return BlocBuilder<ChatBloc, ChatState>(
+      builder: (context, state) {
+        return Scaffold(
+          appBar: AppBar(
+            titleSpacing: 0,
+            title: Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: Theme.of(context).colorScheme.primary,
+                  child: Text(
+                    widget.peerName[0].toUpperCase(),
+                    style: const TextStyle(color: Colors.white),
                   ),
-                  Row(
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        Icons.lock,
-                        size: 12,
-                        color: Colors.green[400],
-                      ),
-                      const SizedBox(width: 4),
                       Text(
-                        'End-to-end encrypted',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.grey[400],
-                        ),
+                        widget.peerName,
+                        style: const TextStyle(fontSize: 16),
+                      ),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.lock,
+                            size: 12,
+                            color: Colors.green[400],
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '@${widget.username}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: Colors.grey[400],
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
         actions: [
           IconButton(
             icon: const Icon(Icons.videocam),
@@ -187,11 +192,11 @@ class _ChatScreenState extends State<ChatScreen> {
         children: [
           // Messages list
           Expanded(
-            child: _isLoading
+            child: state.status == ChatStatus.loading
                 ? const Center(child: CircularProgressIndicator())
-                : _messages.isEmpty
+                : state.messages.isEmpty
                     ? _buildEmptyState()
-                    : _buildMessagesList(),
+                    : _buildMessagesList(state.messages),
           ),
           // Encryption info banner
           Container(
@@ -252,18 +257,20 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         ],
       ),
+        );
+      },
     );
   }
 
-  Widget _buildMessagesList() {
+  Widget _buildMessagesList(List<ChatMessage> messages) {
     return ListView.builder(
       controller: _scrollController,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      itemCount: _messages.length,
+      itemCount: messages.length,
       itemBuilder: (context, index) {
-        final message = _messages[index];
+        final message = messages[index];
         final showDate = index == 0 ||
-            !_isSameDay(_messages[index - 1].timestamp, message.timestamp);
+            !_isSameDay(messages[index - 1].timestamp, message.timestamp);
 
         return Column(
           children: [

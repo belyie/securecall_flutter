@@ -243,6 +243,18 @@ class SignalingClient {
     ));
   }
 
+  void sendChatMessage(String to, String content, {Map<String, dynamic>? additionalPayload}) {
+    send(SignalingMessage(
+      type: SignalingMessageType.chatMessage,
+      to: to,
+      payload: {
+        'content': content,
+        ...?additionalPayload,
+      },
+      timestamp: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+    ));
+  }
+
   void disconnect() {
     _reconnectTimer?.cancel();
     _channel?.sink.close();

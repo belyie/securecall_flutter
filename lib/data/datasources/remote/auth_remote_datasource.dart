@@ -31,6 +31,8 @@ abstract class AuthRemoteDataSource {
   });
 
   Future<AuthResultModel> refreshToken(String refreshToken);
+
+  Future<List<UserModel>> searchUsers(String query);
 }
 
 /// Auth remote data source implementation
@@ -162,6 +164,25 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
       );
 
       return AuthResultModel.fromJson(response.data!);
+    } on AppException {
+      rethrow;
+    } catch (e) {
+      throw ServerException(message: e.toString());
+    }
+  }
+
+  @override
+  Future<List<UserModel>> searchUsers(String query) async {
+    try {
+      final response = await _dioClient.get<Map<String, dynamic>>(
+        '/api/v1/users/search',
+        queryParameters: {'q': query},
+      );
+
+      final usersData = response['users'] as List<dynamic>;
+      return usersData
+          .map((json) => UserModel.fromJson(json as Map<String, dynamic>))
+          .toList();
     } on AppException {
       rethrow;
     } catch (e) {

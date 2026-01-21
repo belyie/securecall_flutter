@@ -47,6 +47,9 @@ class SecureCallApp extends StatelessWidget {
             return authBloc;
           },
         ),
+        // CallBloc is provided per screen as it needs to be recreated
+        // ChatBloc is provided per screen as it needs to be recreated
+        // UserBloc is provided per dialog as it needs to be recreated
       ],
       child: MaterialApp(
         title: AppStrings.appName,

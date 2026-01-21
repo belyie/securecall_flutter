@@ -1,5 +1,8 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/utils/logger.dart';
+import '../../../core/di/injection_container.dart' as di;
+import '../../../core/network/signaling_client.dart';
+import '../../../core/auth/token_manager.dart';
 import '../../../domain/usecases/auth/login_usecase.dart';
 import '../../../domain/usecases/auth/register_usecase.dart';
 import '../../../domain/usecases/auth/logout_usecase.dart';
@@ -38,7 +41,10 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
 
     result.fold(
       (failure) => emit(const AuthState.unauthenticated()),
-      (user) => emit(AuthState.authenticated(user)),
+      (user) async {
+        await _connectSignaling();
+        emit(AuthState.authenticated(user));
+      },
     );
   }
 
@@ -57,7 +63,10 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
 
     result.fold(
       (failure) => emit(AuthState.error(failure.message)),
-      (authResult) => emit(AuthState.authenticated(authResult.user)),
+      (authResult) async {
+        await _connectSignaling();
+        emit(AuthState.authenticated(authResult.user));
+      },
     );
   }
 
@@ -78,7 +87,10 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
 
     result.fold(
       (failure) => emit(AuthState.error(failure.message)),
-      (authResult) => emit(AuthState.authenticated(authResult.user)),
+      (authResult) async {
+        await _connectSignaling();
+        emit(AuthState.authenticated(authResult.user));
+      },
     );
   }
 
@@ -88,6 +100,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   ) async {
     emit(const AuthState.loading());
 
+    _disconnectSignaling();
     await logoutUseCase();
 
     emit(const AuthState.unauthenticated());
@@ -113,10 +126,38 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   ) async {
     AppLogger.warning('Force logout: ${event.reason}');
     
+    _disconnectSignaling();
     // Clear local data
     await logoutUseCase();
     
     // Emit session expired state so UI can show appropriate message
     emit(AuthState.sessionExpired(event.reason));
+  }
+  
+  /// Connect to signaling server after authentication
+  Future<void> _connectSignaling() async {
+    try {
+      final signaling = di.sl<SignalingClient>();
+      final tokenManager = di.sl<TokenManager>();
+      
+      final token = await tokenManager.getValidToken();
+      if (token != null) {
+        await signaling.connect(token);
+        AppLogger.info('Signaling client connected');
+      }
+    } catch (e) {
+      AppLogger.error('Failed to connect signaling client', e);
+    }
+  }
+  
+  /// Disconnect from signaling server
+  void _disconnectSignaling() {
+    try {
+      final signaling = di.sl<SignalingClient>();
+      signaling.disconnect();
+      AppLogger.info('Signaling client disconnected');
+    } catch (e) {
+      AppLogger.error('Failed to disconnect signaling client', e);
+    }
   }
 }
