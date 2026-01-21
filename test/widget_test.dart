@@ -7,24 +7,39 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:securecall_flutter/main.dart';
+import 'package:securecall_flutter/core/di/injection_container.dart' as di;
+import 'package:securecall_flutter/presentation/blocs/auth/auth_bloc.dart';
+import 'package:securecall_flutter/presentation/blocs/auth/auth_event.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
+  testWidgets('App loads successfully', (WidgetTester tester) async {
+    // Initialize dependencies
+    await di.initDependencies();
+    
     // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<AuthBloc>(
+            create: (_) {
+              final authBloc = di.sl<AuthBloc>();
+              di.setAuthBlocReference(authBloc);
+              authBloc.add(const AuthCheckRequested());
+              return authBloc;
+            },
+          ),
+        ],
+        child: const SecureCallApp(),
+      ),
+    );
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    // Wait for async initialization
+    await tester.pumpAndSettle();
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    // Verify that app loads (check for login screen or home screen)
+    expect(find.byType(MaterialApp), findsOneWidget);
   });
 }

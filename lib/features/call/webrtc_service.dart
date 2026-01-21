@@ -27,7 +27,6 @@ class WebRTCService {
   final _callStateController = StreamController<CallState>.broadcast();
   
   String? _currentPeerId;
-  bool _isInitiator = false;
   
   Stream<MediaStream> get localStream => _localStreamController.stream;
   Stream<MediaStream> get remoteStream => _remoteStreamController.stream;
@@ -75,7 +74,6 @@ class WebRTCService {
 
   Future<void> _handleIncomingCall(SignalingMessage message) async {
     _currentPeerId = message.from;
-    _isInitiator = false;
     _setState(CallState.ringing);
     // UI should show incoming call dialog
   }
@@ -130,7 +128,6 @@ class WebRTCService {
   /// Start an outgoing call
   Future<void> startCall(String peerId, bool isVideo) async {
     _currentPeerId = peerId;
-    _isInitiator = true;
     
     await _initializeMedia(isVideo);
     await _createPeerConnection();
@@ -298,7 +295,6 @@ class WebRTCService {
     _peerConnection = null;
 
     _currentPeerId = null;
-    _isInitiator = false;
   }
 
   // Media controls

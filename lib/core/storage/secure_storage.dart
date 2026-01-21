@@ -77,18 +77,18 @@ class SecureStorage {
     required Uint8List privateKey,
   }) async {
     await _storage.write(
-      key: '${_preKeyPrefix}${keyId}_public',
+      key: '$_preKeyPrefix${keyId}_public',
       value: base64Encode(publicKey),
     );
     await _storage.write(
-      key: '${_preKeyPrefix}${keyId}_private',
+      key: '$_preKeyPrefix${keyId}_private',
       value: base64Encode(privateKey),
     );
   }
 
   static Future<Map<String, Uint8List>?> getPreKeyPair(int keyId) async {
-    final publicStr = await _storage.read(key: '${_preKeyPrefix}${keyId}_public');
-    final privateStr = await _storage.read(key: '${_preKeyPrefix}${keyId}_private');
+    final publicStr = await _storage.read(key: '$_preKeyPrefix${keyId}_public');
+    final privateStr = await _storage.read(key: '$_preKeyPrefix${keyId}_private');
 
     if (publicStr == null || privateStr == null) return null;
 

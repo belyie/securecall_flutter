@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:securecall_flutter/core/crypto/protocol.dart';
-import 'package:securecall_flutter/core/crypto/double_ratchet.dart';
 
 class ChatMessage {
   final String id;
@@ -83,15 +82,13 @@ class _ChatScreenState extends State<ChatScreen> {
     _messageController.clear();
 
     // Encrypt message if session exists
-    Uint8List? encryptedContent;
-    Uint8List? nonce;
-    
     if (widget.session != null) {
       final plaintext = Uint8List.fromList(utf8.encode(text));
-      final result = await widget.session!.encrypt(plaintext);
-      
-      // In real app, send header + ciphertext to server
-      encryptedContent = result.ciphertext;
+      // In real app, encrypt and send to server
+      // final result = await widget.session!.encrypt(plaintext);
+      // final encryptedContent = result.ciphertext;
+      // final nonce = result.nonce;
+      // TODO: Send encrypted message to server
     }
 
     // Add to local messages (optimistic update)
