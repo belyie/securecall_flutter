@@ -215,6 +215,16 @@ class _AuthInterceptor extends Interceptor {
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
+    // Don't add token to public auth endpoints
+    final path = options.path;
+    if (path.contains('/auth/login') || 
+        path.contains('/auth/register') ||
+        path.contains('/auth/refresh')) {
+      handler.next(options);
+      return;
+    }
+    
+    // Add token to protected endpoints
     final token = _client.token;
     if (token != null) {
       options.headers['Authorization'] = 'Bearer $token';
@@ -267,6 +277,17 @@ class _TokenRefreshInterceptor extends Interceptor {
       return;
     }
     
+    // Skip public auth endpoints that don't require/use tokens
+    // These endpoints return 401 for invalid credentials, not expired tokens
+    final path = err.requestOptions.path;
+    if (path.contains('/auth/login') || 
+        path.contains('/auth/register') ||
+        path.contains('/auth/refresh')) {
+      AppLogger.debug('Skipping token refresh for public auth endpoint: $path');
+      handler.next(err);
+      return;
+    }
+    
     // Skip if no token manager
     final tokenManager = _client.tokenManager;
     if (tokenManager == null) {
@@ -274,10 +295,11 @@ class _TokenRefreshInterceptor extends Interceptor {
       return;
     }
     
-    // Skip if this is already a refresh request (to avoid infinite loop)
-    if (err.requestOptions.path.contains('/refresh')) {
-      AppLogger.warning('Refresh request failed, logging out');
-      await _client.onUnauthorized?.call();
+    // Skip if request didn't have a token (public endpoint)
+    // If there's no Authorization header, this is not a token expiration issue
+    final authHeader = err.requestOptions.headers['Authorization'];
+    if (authHeader == null || !authHeader.toString().startsWith('Bearer ')) {
+      AppLogger.debug('Skipping token refresh - request had no token');
       handler.next(err);
       return;
     }
