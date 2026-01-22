@@ -166,12 +166,24 @@ class DioClient {
 
     final statusCode = response.statusCode;
     final data = response.data;
-    final message = data is Map ? data['error'] as String? : null;
+    
+    // Extract error message and details
+    String? message;
+    String? details;
+    if (data is Map) {
+      message = data['error'] as String?;
+      details = data['details'] as String?;
+    }
+    
+    // Combine message and details for better error reporting
+    final errorMessage = details != null && details.isNotEmpty
+        ? '$message\n$details'
+        : (message ?? 'Bad request');
 
     switch (statusCode) {
       case 400:
         return ServerException(
-          message: message ?? 'Bad request',
+          message: errorMessage,
           statusCode: 400,
         );
       case 401:

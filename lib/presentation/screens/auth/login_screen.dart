@@ -52,6 +52,7 @@ class LoginScreen extends StatelessWidget {
 
   void _handleAuthStateChange(BuildContext context, AuthState state) {
     if (state.status == AuthStatus.error && state.errorMessage != null) {
+      // Show formatted error message
       AppSnackBar.showError(context, state.errorMessage!);
     }
   }

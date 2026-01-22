@@ -22,10 +22,10 @@ abstract class AppStrings {
   static const String hasAccount = 'Already have an account?';
   
   // Auth hints
-  static const String usernameHint = 'Enter your username';
+  static const String usernameHint = 'Enter your username (min 3 characters)';
   static const String passwordHint = 'Enter your password';
-  static const String displayNameHint = 'Enter your display name';
-  static const String createPasswordHint = 'Create a strong password';
+  static const String displayNameHint = 'Enter your display name (min 2 characters)';
+  static const String createPasswordHint = 'Create a strong password (min 8 characters)';
   static const String confirmPasswordHint = 'Confirm your password';
   
   // Validation errors
@@ -36,14 +36,20 @@ abstract class AppStrings {
   static const String displayNameTooShort = 'Display name must be at least 2 characters';
   static const String usernameTooShort = 'Username must be at least 3 characters';
   static const String usernameInvalid = 'Username can only contain letters, numbers, and underscores';
-  static const String passwordTooShort = 'Password must be at least 6 characters';
+  static const String passwordTooShort = 'Password must be at least 8 characters';
   static const String passwordsDoNotMatch = 'Passwords do not match';
   static const String confirmPasswordRequired = 'Please confirm your password';
+  
+  // Server validation errors
+  static const String validationFailed = 'Validation failed';
+  static const String invalidCredentials = 'Invalid username or password';
+  static const String usernameAlreadyTaken = 'This username is already taken';
+  static const String registrationFailed = 'Registration failed. Please check your input.';
+  static const String loginFailed = 'Login failed. Please check your credentials.';
   
   // Network errors
   static const String connectionError = 'Connection error. Please try again.';
   static const String serverError = 'Server error. Please try again later.';
-  static const String invalidCredentials = 'Invalid credentials';
   static const String usernameTaken = 'Username already taken';
   static const String sessionExpired = 'Session expired. Please login again.';
   static const String networkUnavailable = 'Network unavailable';

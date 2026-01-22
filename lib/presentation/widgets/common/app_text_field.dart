@@ -5,6 +5,7 @@ class AppTextField extends StatelessWidget {
   final TextEditingController controller;
   final String labelText;
   final String? hintText;
+  final String? helperText;
   final Widget? prefixIcon;
   final Widget? suffixIcon;
   final bool obscureText;
@@ -20,6 +21,7 @@ class AppTextField extends StatelessWidget {
     required this.controller,
     required this.labelText,
     this.hintText,
+    this.helperText,
     this.prefixIcon,
     this.suffixIcon,
     this.obscureText = false,
@@ -38,6 +40,7 @@ class AppTextField extends StatelessWidget {
       decoration: InputDecoration(
         labelText: labelText,
         hintText: hintText,
+        helperText: helperText,
         prefixIcon: prefixIcon,
         suffixIcon: suffixIcon,
       ),

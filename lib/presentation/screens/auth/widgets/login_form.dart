@@ -86,9 +86,8 @@ class _LoginFormWidgetState extends State<LoginFormWidget> {
     if (value == null || value.isEmpty) {
       return AppStrings.passwordRequired;
     }
-    if (value.length < 6) {
-      return AppStrings.passwordTooShort;
-    }
+    // Note: Server requires min 8 chars, but login doesn't validate length
+    // Only check if password is not empty
     return null;
   }
 }

@@ -73,6 +73,7 @@ class _RegisterFormWidgetState extends State<RegisterFormWidget> {
             controller: _passwordController,
             labelText: AppStrings.password,
             hintText: AppStrings.createPasswordHint,
+            helperText: 'Password must be at least 8 characters',
             prefixIcon: const Icon(Icons.lock_outline),
             obscureText: true,
             textInputAction: TextInputAction.next,
@@ -123,7 +124,7 @@ class _RegisterFormWidgetState extends State<RegisterFormWidget> {
     if (value == null || value.isEmpty) {
       return AppStrings.passwordRequired;
     }
-    if (value.length < 6) {
+    if (value.length < 8) {
       return AppStrings.passwordTooShort;
     }
     return null;

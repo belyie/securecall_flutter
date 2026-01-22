@@ -28,8 +28,16 @@ class AuthRepositoryImpl implements AuthRepository {
     required String password,
   }) async {
     try {
+      // Validate input before sending
+      if (username.trim().isEmpty) {
+        return Left(AuthFailure(message: 'Username is required', code: 400));
+      }
+      if (password.isEmpty) {
+        return Left(AuthFailure(message: 'Password is required', code: 400));
+      }
+
       final result = await remoteDataSource.login(
-        username: username,
+        username: username.trim(),
         password: password,
       );
 
@@ -46,6 +54,13 @@ class AuthRepositoryImpl implements AuthRepository {
     } on NetworkException catch (e) {
       return Left(NetworkFailure(message: e.message));
     } on ServerException catch (e) {
+      // Handle 400 Bad Request with validation details
+      if (e.statusCode == 400) {
+        final message = e.message.contains('details') 
+            ? e.message 
+            : 'Validation failed: ${e.message}';
+        return Left(AuthFailure(message: message, code: 400));
+      }
       return Left(ServerFailure(message: e.message, code: e.statusCode));
     } catch (e) {
       return Left(UnknownFailure(message: e.toString()));
@@ -83,10 +98,21 @@ class AuthRepositoryImpl implements AuthRepository {
     String? photoUrl,
   }) async {
     try {
+      // Validate input before sending
+      if (username.trim().isEmpty || username.trim().length < 3) {
+        return Left(AuthFailure(message: 'Username must be at least 3 characters', code: 400));
+      }
+      if (password.length < 8) {
+        return Left(AuthFailure(message: 'Password must be at least 8 characters', code: 400));
+      }
+      if (name.trim().isEmpty || name.trim().length < 1) {
+        return Left(AuthFailure(message: 'Name is required', code: 400));
+      }
+
       final result = await remoteDataSource.register(
-        username: username,
+        username: username.trim(),
         password: password,
-        name: name,
+        name: name.trim(),
         photoUrl: photoUrl,
       );
 
@@ -105,6 +131,14 @@ class AuthRepositoryImpl implements AuthRepository {
     } on ServerException catch (e) {
       if (e.statusCode == 409) {
         return Left(AuthFailure.usernameTaken());
+      }
+      // Handle 400 Bad Request with validation details
+      if (e.statusCode == 400) {
+        // Try to extract details from error message
+        final message = e.message.contains('details') 
+            ? e.message 
+            : 'Validation failed: ${e.message}';
+        return Left(AuthFailure(message: message, code: 400));
       }
       return Left(ServerFailure(message: e.message, code: e.statusCode));
     } catch (e) {

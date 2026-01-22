@@ -53,7 +53,13 @@ class RegisterScreen extends StatelessWidget {
 
   void _handleAuthStateChange(BuildContext context, AuthState state) {
     if (state.status == AuthStatus.error && state.errorMessage != null) {
+      // Show formatted error message
       AppSnackBar.showError(context, state.errorMessage!);
+    }
+    
+    // Show success message on successful registration
+    if (state.status == AuthStatus.authenticated) {
+      // User is automatically navigated to home, no need for success message
     }
   }
 }
