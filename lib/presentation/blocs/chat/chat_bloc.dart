@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../../core/di/injection_container.dart' as di;
 import '../../../core/network/signaling_client.dart';
 import '../../../core/utils/logger.dart';
 import '../../../features/chat/chat_screen.dart';

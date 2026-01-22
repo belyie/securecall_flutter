@@ -20,7 +20,7 @@ void main() async {
     await dotenv.load(fileName: '.env');
   } catch (e) {
     // .env file is optional, use defaults or build-time variables
-    print('Warning: .env file not found, using defaults or build-time variables');
+    // Ignore error silently
   }
   
   // Initialize dependencies
@@ -88,14 +88,40 @@ class _AppNavigatorState extends State<AppNavigator> {
           previous.status != current.status ||
           previous.user != current.user,
       builder: (context, state) {
-        return _buildContent(state);
+        return _AppContent(
+          state: state,
+          showRegister: _showRegister,
+          onToggleAuthScreen: _toggleAuthScreen,
+          shouldShowLoading: _shouldShowLoading(state),
+        );
       },
     );
   }
 
-  Widget _buildContent(AuthState state) {
+  bool _shouldShowLoading(AuthState state) {
+    return state.status == AuthStatus.initial ||
+        (state.status == AuthStatus.loading && state.user == null);
+  }
+}
+
+/// App content widget that handles auth state
+class _AppContent extends StatelessWidget {
+  final AuthState state;
+  final bool showRegister;
+  final VoidCallback onToggleAuthScreen;
+  final bool shouldShowLoading;
+
+  const _AppContent({
+    required this.state,
+    required this.showRegister,
+    required this.onToggleAuthScreen,
+    required this.shouldShowLoading,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     // Show loading while checking auth
-    if (_shouldShowLoading(state)) {
+    if (shouldShowLoading) {
       return const _LoadingScreen();
     }
 
@@ -108,7 +134,7 @@ class _AppNavigatorState extends State<AppNavigator> {
     if (state.isSessionExpired) {
       // Show snackbar after build
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
+        if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text('Session expired: ${state.errorMessage ?? "Please login again"}'),
@@ -121,16 +147,11 @@ class _AppNavigatorState extends State<AppNavigator> {
     }
 
     // Show register or login
-    if (_showRegister) {
-      return RegisterScreen(onLoginTap: _toggleAuthScreen);
+    if (showRegister) {
+      return RegisterScreen(onLoginTap: onToggleAuthScreen);
     }
 
-    return LoginScreen(onRegisterTap: _toggleAuthScreen);
-  }
-
-  bool _shouldShowLoading(AuthState state) {
-    return state.status == AuthStatus.initial ||
-        (state.status == AuthStatus.loading && state.user == null);
+    return LoginScreen(onRegisterTap: onToggleAuthScreen);
   }
 }
 

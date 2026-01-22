@@ -3,7 +3,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/utils/logger.dart';
 import '../../../data/datasources/remote/auth_remote_datasource.dart';
 import '../../../domain/entities/user_entity.dart';
-import '../../../data/models/user_model.dart';
 import 'user_event.dart';
 import 'user_state.dart';
 
@@ -36,7 +35,8 @@ class UserBloc extends Bloc<UserEvent, UserState> {
 
       try {
         final users = await _authRemoteDataSource.searchUsers(event.query.trim());
-        final userEntities = users.map((model) => model.toEntity()).toList();
+        // UserModel extends UserEntity, so we can use them directly
+        final userEntities = users.cast<UserEntity>().toList();
         emit(UserState.loaded(userEntities));
       } catch (e) {
         AppLogger.error('Failed to search users', e);

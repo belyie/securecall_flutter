@@ -1,12 +1,9 @@
-import 'dart:async';
-import 'dart:convert';
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:securecall_flutter/core/crypto/protocol.dart';
 import '../../presentation/blocs/chat/chat_bloc.dart';
 import '../../presentation/blocs/chat/chat_event.dart';
 import '../../presentation/blocs/chat/chat_state.dart';
+import '../../core/crypto/protocol.dart';
 
 class ChatMessage {
   final String id;
@@ -61,55 +58,20 @@ class _ChatScreenState extends State<ChatScreen> {
     super.dispose();
   }
 
-  Future<void> _sendMessage() async {
+  void _sendMessage() {
     final text = _messageController.text.trim();
     if (text.isEmpty) return;
 
     _messageController.clear();
 
-    // Encrypt message if session exists
-    if (widget.session != null) {
-      final plaintext = Uint8List.fromList(utf8.encode(text));
-      // In real app, encrypt and send to server
-      // final result = await widget.session!.encrypt(plaintext);
-      // final encryptedContent = result.ciphertext;
-      // final nonce = result.nonce;
-      // TODO: Send encrypted message to server
-    }
-
-    // Add to local messages (optimistic update)
-    final message = ChatMessage(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      senderId: 'me', // TODO: Get actual user ID
-      content: text,
-      timestamp: DateTime.now(),
-      isMe: true,
-    );
-
-    setState(() {
-      _messages.add(message);
-    });
+    context.read<ChatBloc>().add(
+          ChatMessageSendRequested(
+            peerId: widget.peerId,
+            content: text,
+          ),
+        );
 
     _scrollToBottom();
-
-    // Send message via signaling
-    if (_signaling != null) {
-      try {
-        _signaling!.sendChatMessage(
-          widget.peerId,
-          text,
-          // TODO: Add encrypted content when session exists
-        );
-      } catch (e) {
-        print('Error sending message: $e');
-        // Show error to user
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Ошибка отправки сообщения: $e')),
-          );
-        }
-      }
-    }
   }
 
   void _scrollToBottom() {
@@ -171,32 +133,38 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ],
             ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.videocam),
-            onPressed: widget.onVideoCall,
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.videocam),
+                onPressed: widget.onVideoCall,
+              ),
+              IconButton(
+                icon: const Icon(Icons.call),
+                onPressed: widget.onAudioCall,
+              ),
+              IconButton(
+                icon: const Icon(Icons.more_vert),
+                onPressed: () {
+                  // TODO: Show menu
+                },
+              ),
+            ],
           ),
-          IconButton(
-            icon: const Icon(Icons.call),
-            onPressed: widget.onAudioCall,
-          ),
-          IconButton(
-            icon: const Icon(Icons.more_vert),
-            onPressed: () {
-              // TODO: Show menu
-            },
-          ),
-        ],
-      ),
-      body: Column(
+          body: Column(
         children: [
           // Messages list
           Expanded(
             child: state.status == ChatStatus.loading
                 ? const Center(child: CircularProgressIndicator())
                 : state.messages.isEmpty
-                    ? _buildEmptyState()
-                    : _buildMessagesList(state.messages),
+                    ? const _EmptyState()
+                    : _MessagesList(
+                        messages: state.messages,
+                        scrollController: _scrollController,
+                        onFormatDate: _formatDate,
+                        onIsSameDay: _isSameDay,
+                        onFormatTime: _formatTime,
+                      ),
           ),
           // Encryption info banner
           Container(
@@ -223,13 +191,43 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
           // Input field
-          _buildInputField(),
+          _InputField(
+            messageController: _messageController,
+            onSendMessage: _sendMessage,
+          ),
         ],
       ),
+        );
+      },
     );
   }
 
-  Widget _buildEmptyState() {
+
+  bool _isSameDay(DateTime a, DateTime b) {
+    return a.year == b.year && a.month == b.month && a.day == b.day;
+  }
+
+  String _formatDate(DateTime date) {
+    final now = DateTime.now();
+    if (_isSameDay(date, now)) {
+      return 'Today';
+    }
+    if (_isSameDay(date, now.subtract(const Duration(days: 1)))) {
+      return 'Yesterday';
+    }
+    return '${date.day}/${date.month}/${date.year}';
+  }
+
+  String _formatTime(DateTime time) {
+    return '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState();
+
+  @override
+  Widget build(BuildContext context) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -257,20 +255,35 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         ],
       ),
-        );
-      },
     );
   }
+}
 
-  Widget _buildMessagesList(List<ChatMessage> messages) {
+class _MessagesList extends StatelessWidget {
+  final List<ChatMessage> messages;
+  final ScrollController scrollController;
+  final String Function(DateTime) onFormatDate;
+  final bool Function(DateTime, DateTime) onIsSameDay;
+  final String Function(DateTime) onFormatTime;
+
+  const _MessagesList({
+    required this.messages,
+    required this.scrollController,
+    required this.onFormatDate,
+    required this.onIsSameDay,
+    required this.onFormatTime,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return ListView.builder(
-      controller: _scrollController,
+      controller: scrollController,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       itemCount: messages.length,
       itemBuilder: (context, index) {
         final message = messages[index];
         final showDate = index == 0 ||
-            !_isSameDay(messages[index - 1].timestamp, message.timestamp);
+            !onIsSameDay(messages[index - 1].timestamp, message.timestamp);
 
         return Column(
           children: [
@@ -278,21 +291,35 @@ class _ChatScreenState extends State<ChatScreen> {
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 child: Text(
-                  _formatDate(message.timestamp),
+                  onFormatDate(message.timestamp),
                   style: TextStyle(
                     color: Colors.grey[500],
                     fontSize: 12,
                   ),
                 ),
               ),
-            _buildMessageBubble(message),
+            _MessageBubble(
+              message: message,
+              onFormatTime: onFormatTime,
+            ),
           ],
         );
       },
     );
   }
+}
 
-  Widget _buildMessageBubble(ChatMessage message) {
+class _MessageBubble extends StatelessWidget {
+  final ChatMessage message;
+  final String Function(DateTime) onFormatTime;
+
+  const _MessageBubble({
+    required this.message,
+    required this.onFormatTime,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Align(
       alignment: message.isMe ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -326,10 +353,10 @@ class _ChatScreenState extends State<ChatScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  _formatTime(message.timestamp),
+                  onFormatTime(message.timestamp),
                   style: TextStyle(
                     color: message.isMe
-                        ? Colors.white.withOpacity(0.7)
+                        ? Colors.white.withValues(alpha: 0.7)
                         : Colors.grey[500],
                     fontSize: 10,
                   ),
@@ -345,7 +372,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     size: 14,
                     color: message.isRead
                         ? Colors.blue[300]
-                        : Colors.white.withOpacity(0.7),
+                        : Colors.white.withValues(alpha: 0.7),
                   ),
                 ],
               ],
@@ -355,8 +382,19 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
     );
   }
+}
 
-  Widget _buildInputField() {
+class _InputField extends StatelessWidget {
+  final TextEditingController messageController;
+  final VoidCallback onSendMessage;
+
+  const _InputField({
+    required this.messageController,
+    required this.onSendMessage,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       decoration: BoxDecoration(
@@ -379,7 +417,7 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             Expanded(
               child: TextField(
-                controller: _messageController,
+                controller: messageController,
                 decoration: InputDecoration(
                   hintText: 'Message',
                   border: OutlineInputBorder(
@@ -387,7 +425,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     borderSide: BorderSide.none,
                   ),
                   filled: true,
-                  fillColor: Theme.of(context).colorScheme.background,
+                  fillColor: Theme.of(context).colorScheme.surface,
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: 16,
                     vertical: 10,
@@ -396,7 +434,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 textCapitalization: TextCapitalization.sentences,
                 minLines: 1,
                 maxLines: 5,
-                onSubmitted: (_) => _sendMessage(),
+                onSubmitted: (_) => onSendMessage(),
               ),
             ),
             const SizedBox(width: 8),
@@ -407,31 +445,12 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
               child: IconButton(
                 icon: const Icon(Icons.send, color: Colors.white),
-                onPressed: _sendMessage,
+                onPressed: onSendMessage,
               ),
             ),
           ],
         ),
       ),
     );
-  }
-
-  bool _isSameDay(DateTime a, DateTime b) {
-    return a.year == b.year && a.month == b.month && a.day == b.day;
-  }
-
-  String _formatDate(DateTime date) {
-    final now = DateTime.now();
-    if (_isSameDay(date, now)) {
-      return 'Today';
-    }
-    if (_isSameDay(date, now.subtract(const Duration(days: 1)))) {
-      return 'Yesterday';
-    }
-    return '${date.day}/${date.month}/${date.year}';
-  }
-
-  String _formatTime(DateTime time) {
-    return '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
   }
 }

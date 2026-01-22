@@ -10,13 +10,13 @@ import 'call_state.dart';
 
 /// BLoC for managing call state
 class CallBloc extends Bloc<CallEvent, CallState> {
-  final WebRTCService _webrtcService;
+  final webrtc.WebRTCService _webrtcService;
   final SignalingClient _signaling;
   StreamSubscription<SignalingMessage>? _signalingSubscription;
-  StreamSubscription<CallState>? _webrtcStateSubscription;
+  StreamSubscription<webrtc.CallState>? _webrtcStateSubscription;
 
   CallBloc({
-    required WebRTCService webrtcService,
+    required webrtc.WebRTCService webrtcService,
     required SignalingClient signaling,
   })  : _webrtcService = webrtcService,
         _signaling = signaling,

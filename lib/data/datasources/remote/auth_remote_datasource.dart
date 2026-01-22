@@ -179,7 +179,10 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         queryParameters: {'q': query},
       );
 
-      final usersData = response['users'] as List<dynamic>;
+      final usersData = response.data?['users'] as List<dynamic>?;
+      if (usersData == null) {
+        return [];
+      }
       return usersData
           .map((json) => UserModel.fromJson(json as Map<String, dynamic>))
           .toList();

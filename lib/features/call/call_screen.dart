@@ -52,9 +52,13 @@ class _CallScreenState extends State<CallScreen> {
       if (state == CallState.connected) {
         _startDurationTimer();
       } else if (state == CallState.ended) {
-        Navigator.of(context).pop();
+        if (mounted) {
+          Navigator.of(context).pop();
+        }
       }
-      setState(() {});
+      if (mounted) {
+        setState(() {});
+      }
     });
 
     _localStreamSubscription = widget.webrtcService.localStream.listen((stream) {
@@ -116,7 +120,7 @@ class _CallScreenState extends State<CallScreen> {
               objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
             )
           else
-            _buildAudioCallBackground(),
+            _AudioCallBackground(peerName: widget.peerName),
 
           // Local video (picture-in-picture)
           if (widget.isVideo && state == CallState.connected)
@@ -156,57 +160,49 @@ class _CallScreenState extends State<CallScreen> {
                 Text(
                   _getStatusText(state),
                   style: TextStyle(
-                    color: Colors.white.withOpacity(0.7),
+                    color: Colors.white.withValues(alpha: 0.7),
                     fontSize: 16,
                   ),
                 ),
                 const Spacer(),
                 // Controls
                 if (state == CallState.ringing && widget.isIncoming)
-                  _buildIncomingCallControls()
+                  _IncomingCallControls(
+                    webrtcService: widget.webrtcService,
+                    isVideo: widget.isVideo,
+                  )
                 else if (state == CallState.connected || state == CallState.connecting)
-                  _buildActiveCallControls()
+                  _ActiveCallControls(
+                    webrtcService: widget.webrtcService,
+                    isVideo: widget.isVideo,
+                    isMuted: _isMuted,
+                    isCameraOff: _isCameraOff,
+                    isSpeakerOn: _isSpeakerOn,
+                    onMuteToggle: () {
+                      widget.webrtcService.toggleMute();
+                      setState(() {
+                        _isMuted = !_isMuted;
+                      });
+                    },
+                    onCameraToggle: () {
+                      widget.webrtcService.toggleCamera();
+                      setState(() {
+                        _isCameraOff = !_isCameraOff;
+                      });
+                    },
+                    onSpeakerToggle: () {
+                      setState(() {
+                        _isSpeakerOn = !_isSpeakerOn;
+                      });
+                    },
+                  )
                 else if (state == CallState.ringing && !widget.isIncoming)
-                  _buildOutgoingCallControls(),
+                  _OutgoingCallControls(webrtcService: widget.webrtcService),
                 const SizedBox(height: 40),
               ],
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildAudioCallBackground() {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Theme.of(context).colorScheme.primary.withOpacity(0.8),
-            Colors.black,
-          ],
-        ),
-      ),
-      child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            CircleAvatar(
-              radius: 60,
-              backgroundColor: Colors.white.withOpacity(0.2),
-              child: Text(
-                widget.peerName[0].toUpperCase(),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 48,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -225,81 +221,148 @@ class _CallScreenState extends State<CallScreen> {
         return '';
     }
   }
+}
 
-  Widget _buildIncomingCallControls() {
+class _AudioCallBackground extends StatelessWidget {
+  final String peerName;
+
+  const _AudioCallBackground({required this.peerName});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Theme.of(context).colorScheme.primary.withValues(alpha: 0.8),
+            Colors.black,
+          ],
+        ),
+      ),
+      child: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            CircleAvatar(
+              radius: 60,
+              backgroundColor: Colors.white.withValues(alpha: 0.2),
+              child: Text(
+                peerName[0].toUpperCase(),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 48,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _IncomingCallControls extends StatelessWidget {
+  final WebRTCService webrtcService;
+  final bool isVideo;
+
+  const _IncomingCallControls({
+    required this.webrtcService,
+    required this.isVideo,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
-        _buildControlButton(
+        _ControlButton(
           icon: Icons.call_end,
           color: Colors.red,
           onPressed: () {
-            widget.webrtcService.rejectCall();
+            webrtcService.rejectCall();
           },
           label: 'Decline',
         ),
-        _buildControlButton(
+        _ControlButton(
           icon: Icons.call,
           color: Colors.green,
           onPressed: () {
-            widget.webrtcService.acceptCall(widget.isVideo);
+            webrtcService.acceptCall(isVideo);
           },
           label: 'Accept',
         ),
       ],
     );
   }
+}
 
-  Widget _buildOutgoingCallControls() {
-    return _buildControlButton(
+class _OutgoingCallControls extends StatelessWidget {
+  final WebRTCService webrtcService;
+
+  const _OutgoingCallControls({required this.webrtcService});
+
+  @override
+  Widget build(BuildContext context) {
+    return _ControlButton(
       icon: Icons.call_end,
       color: Colors.red,
       onPressed: () {
-        widget.webrtcService.endCall();
+        webrtcService.endCall();
       },
       label: 'Cancel',
     );
   }
+}
 
-  Widget _buildActiveCallControls() {
+class _ActiveCallControls extends StatelessWidget {
+  final WebRTCService webrtcService;
+  final bool isVideo;
+  final bool isMuted;
+  final bool isCameraOff;
+  final bool isSpeakerOn;
+  final VoidCallback onMuteToggle;
+  final VoidCallback onCameraToggle;
+  final VoidCallback onSpeakerToggle;
+
+  const _ActiveCallControls({
+    required this.webrtcService,
+    required this.isVideo,
+    required this.isMuted,
+    required this.isCameraOff,
+    required this.isSpeakerOn,
+    required this.onMuteToggle,
+    required this.onCameraToggle,
+    required this.onSpeakerToggle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Column(
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
-            _buildControlButton(
-              icon: _isMuted ? Icons.mic_off : Icons.mic,
-              color: _isMuted ? Colors.red : Colors.white.withOpacity(0.3),
-              onPressed: () {
-                widget.webrtcService.toggleMute();
-                setState(() {
-                  _isMuted = !_isMuted;
-                });
-              },
-              label: _isMuted ? 'Unmute' : 'Mute',
+            _ControlButton(
+              icon: isMuted ? Icons.mic_off : Icons.mic,
+              color: isMuted ? Colors.red : Colors.white.withValues(alpha: 0.3),
+              onPressed: onMuteToggle,
+              label: isMuted ? 'Unmute' : 'Mute',
             ),
-            if (widget.isVideo)
-              _buildControlButton(
-                icon: _isCameraOff ? Icons.videocam_off : Icons.videocam,
-                color: _isCameraOff ? Colors.red : Colors.white.withOpacity(0.3),
-                onPressed: () {
-                  widget.webrtcService.toggleCamera();
-                  setState(() {
-                    _isCameraOff = !_isCameraOff;
-                  });
-                },
-                label: _isCameraOff ? 'Camera On' : 'Camera Off',
+            if (isVideo)
+              _ControlButton(
+                icon: isCameraOff ? Icons.videocam_off : Icons.videocam,
+                color: isCameraOff ? Colors.red : Colors.white.withValues(alpha: 0.3),
+                onPressed: onCameraToggle,
+                label: isCameraOff ? 'Camera On' : 'Camera Off',
               ),
-            _buildControlButton(
-              icon: _isSpeakerOn ? Icons.volume_up : Icons.volume_off,
-              color: Colors.white.withOpacity(0.3),
-              onPressed: () {
-                setState(() {
-                  _isSpeakerOn = !_isSpeakerOn;
-                });
-                // TODO: Toggle speaker
-              },
-              label: _isSpeakerOn ? 'Speaker' : 'Earpiece',
+            _ControlButton(
+              icon: isSpeakerOn ? Icons.volume_up : Icons.volume_off,
+              color: Colors.white.withValues(alpha: 0.3),
+              onPressed: onSpeakerToggle,
+              label: isSpeakerOn ? 'Speaker' : 'Earpiece',
             ),
           ],
         ),
@@ -307,24 +370,24 @@ class _CallScreenState extends State<CallScreen> {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            if (widget.isVideo)
+            if (isVideo)
               Padding(
                 padding: const EdgeInsets.only(right: 20),
-                child: _buildControlButton(
+                child: _ControlButton(
                   icon: Icons.flip_camera_ios,
-                  color: Colors.white.withOpacity(0.3),
+                  color: Colors.white.withValues(alpha: 0.3),
                   onPressed: () {
-                    widget.webrtcService.switchCamera();
+                    webrtcService.switchCamera();
                   },
                   label: 'Flip',
                   small: true,
                 ),
               ),
-            _buildControlButton(
+            _ControlButton(
               icon: Icons.call_end,
               color: Colors.red,
               onPressed: () {
-                widget.webrtcService.endCall();
+                webrtcService.endCall();
               },
               label: 'End',
               large: true,
@@ -334,15 +397,27 @@ class _CallScreenState extends State<CallScreen> {
       ],
     );
   }
+}
 
-  Widget _buildControlButton({
-    required IconData icon,
-    required Color color,
-    required VoidCallback onPressed,
-    required String label,
-    bool large = false,
-    bool small = false,
-  }) {
+class _ControlButton extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final VoidCallback onPressed;
+  final String label;
+  final bool large;
+  final bool small;
+
+  const _ControlButton({
+    required this.icon,
+    required this.color,
+    required this.onPressed,
+    required this.label,
+    this.large = false,
+    this.small = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     final size = large ? 70.0 : (small ? 50.0 : 60.0);
     final iconSize = large ? 32.0 : (small ? 20.0 : 24.0);
 
@@ -368,7 +443,7 @@ class _CallScreenState extends State<CallScreen> {
         Text(
           label,
           style: TextStyle(
-            color: Colors.white.withOpacity(0.7),
+            color: Colors.white.withValues(alpha: 0.7),
             fontSize: 12,
           ),
         ),

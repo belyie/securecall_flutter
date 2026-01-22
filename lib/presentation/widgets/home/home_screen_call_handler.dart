@@ -2,20 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/di/injection_container.dart' as di;
 import '../../../features/call/call_screen.dart';
-import '../../../features/call/webrtc_service.dart';
+import '../../../features/call/webrtc_service.dart' as webrtc;
 import '../../blocs/call/call_bloc.dart';
 import '../../blocs/call/call_event.dart';
-import '../../blocs/call/call_state.dart';
+import '../../blocs/call/call_state.dart' as bloc;
 import 'incoming_call_dialog.dart';
 
 /// Handles call state changes and navigation
 /// Separated for better code organization and testability
 class HomeScreenCallHandler {
-  static void handleCallState(BuildContext context, CallState state) {
-    if (state.status == CallStateStatus.ringing && state.isIncoming) {
+  static void handleCallState(BuildContext context, bloc.CallState state) {
+    if (state.status == bloc.CallStateStatus.ringing && state.isIncoming) {
       _showIncomingCallDialog(context, state);
-    } else if (state.status == CallStateStatus.connecting ||
-        state.status == CallStateStatus.connected) {
+    } else if (state.status == bloc.CallStateStatus.connecting ||
+        state.status == bloc.CallStateStatus.connected) {
       if (state.peerId != null && state.peerName != null) {
         _navigateToCallScreen(
           context,
@@ -28,7 +28,7 @@ class HomeScreenCallHandler {
     }
   }
 
-  static void _showIncomingCallDialog(BuildContext context, CallState state) {
+  static void _showIncomingCallDialog(BuildContext context, bloc.CallState state) {
     if (state.peerId == null || state.peerName == null) return;
 
     showDialog(
@@ -59,7 +59,7 @@ class HomeScreenCallHandler {
     required bool isVideo,
     required bool isIncoming,
   }) {
-    final webrtcService = di.sl<WebRTCService>();
+    final webrtcService = di.sl<webrtc.WebRTCService>();
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => BlocProvider.value(

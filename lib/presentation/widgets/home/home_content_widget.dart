@@ -208,12 +208,44 @@ class _HomeScaffold extends StatelessWidget {
   void _showLogoutConfirmation(BuildContext context) {
     showDialog(
       context: context,
-      builder: (dialogContext) => LogoutConfirmationDialog(
+      builder: (dialogContext) => _LogoutConfirmationDialog(
         onConfirm: () {
           Navigator.of(dialogContext).pop();
           context.read<AuthBloc>().add(const AuthLogoutRequested());
         },
       ),
+    );
+  }
+}
+
+/// Logout confirmation dialog
+class _LogoutConfirmationDialog extends StatelessWidget {
+  final VoidCallback onConfirm;
+
+  const _LogoutConfirmationDialog({
+    required this.onConfirm,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return AlertDialog(
+      title: const Text('Выход'),
+      content: const Text('Вы уверены, что хотите выйти из аккаунта?'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Отмена'),
+        ),
+        TextButton(
+          onPressed: onConfirm,
+          style: TextButton.styleFrom(
+            foregroundColor: theme.colorScheme.error,
+          ),
+          child: const Text('Выйти'),
+        ),
+      ],
     );
   }
 }
@@ -226,7 +258,6 @@ class _ContactActionDialog extends StatelessWidget {
   final VoidCallback onChat;
 
   const _ContactActionDialog({
-    super.key,
     required this.userName,
     required this.onCall,
     required this.onChat,

@@ -1,5 +1,4 @@
 import 'package:equatable/equatable.dart';
-import '../../../features/call/webrtc_service.dart';
 
 /// States for Call BLoC
 class CallState extends Equatable {
