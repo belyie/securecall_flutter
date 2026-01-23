@@ -16,6 +16,7 @@ import '../home/contacts_tab_content.dart';
 import '../home/home_app_bar.dart';
 import '../home/home_bottom_navigation.dart';
 import '../user/user_search_dialog.dart';
+import '../user/profile_dialog.dart';
 import 'home_screen_call_handler.dart';
 import 'home_screen_fab.dart';
 
@@ -56,6 +57,7 @@ class _HomeContentWidgetState extends State<HomeContentWidget> {
           onDestinationSelected: _onDestinationSelected,
           onNewChat: _showNewChatDialog,
           onAddContact: _showAddContactDialog,
+          onProfileTap: _showProfileDialog,
         ),
       ),
     );
@@ -114,6 +116,13 @@ class _HomeContentWidgetState extends State<HomeContentWidget> {
     );
   }
 
+  void _showProfileDialog() {
+    final user = widget.user;
+    if (user != null) {
+      ProfileDialog.show(context, user);
+    }
+  }
+
   void _navigateToChatScreen({
     required String userId,
     required String peerName,
@@ -161,6 +170,7 @@ class _HomeScaffold extends StatelessWidget {
   final ValueChanged<int> onDestinationSelected;
   final VoidCallback onNewChat;
   final VoidCallback onAddContact;
+  final VoidCallback onProfileTap;
 
   const _HomeScaffold({
     required this.user,
@@ -168,6 +178,7 @@ class _HomeScaffold extends StatelessWidget {
     required this.onDestinationSelected,
     required this.onNewChat,
     required this.onAddContact,
+    required this.onProfileTap,
   });
 
   @override
@@ -175,9 +186,7 @@ class _HomeScaffold extends StatelessWidget {
     return Scaffold(
       appBar: HomeAppBar(
         user: user,
-        onProfileTap: () {
-          // TODO: Navigate to profile screen
-        },
+        onProfileTap: onProfileTap,
         onSettingsTap: () {
           // TODO: Navigate to settings screen
         },

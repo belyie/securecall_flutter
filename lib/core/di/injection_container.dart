@@ -49,7 +49,16 @@ Future<void> initDependencies() async {
   _initBlocs();
   
   // Initialize token manager from storage
-  await sl<TokenManager>().initialize();
+  final tokenManager = sl<TokenManager>();
+  await tokenManager.initialize();
+  
+  // Set token in DioClients after initialization
+  if (tokenManager.accessToken != null) {
+    final authClient = sl<DioClient>(instanceName: 'authClient');
+    final messageClient = sl<DioClient>(instanceName: 'messageClient');
+    authClient.setToken(tokenManager.accessToken);
+    messageClient.setToken(tokenManager.accessToken);
+  }
 }
 
 /// Set AuthBloc reference for force logout

@@ -17,3 +17,7 @@ export 'home/chats_tab_content.dart';
 export 'home/contacts_tab_content.dart';
 export 'home/home_app_bar.dart';
 export 'home/home_bottom_navigation.dart';
+
+// User widgets
+export 'user/profile_dialog.dart';
+export 'user/user_search_dialog.dart';
