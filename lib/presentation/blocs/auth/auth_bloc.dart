@@ -39,11 +39,15 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
 
     final result = await getCurrentUserUseCase();
 
-    result.fold(
-      (failure) => emit(const AuthState.unauthenticated()),
+    await result.fold(
+      (failure) async {
+        emit(const AuthState.unauthenticated());
+      },
       (user) async {
         await _connectSignaling();
-        emit(AuthState.authenticated(user));
+        if (!emit.isDone) {
+          emit(AuthState.authenticated(user));
+        }
       },
     );
   }
@@ -61,11 +65,15 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       ),
     );
 
-    result.fold(
-      (failure) => emit(AuthState.error(failure.message)),
+    await result.fold(
+      (failure) async {
+        emit(AuthState.error(failure.message));
+      },
       (authResult) async {
         await _connectSignaling();
-        emit(AuthState.authenticated(authResult.user));
+        if (!emit.isDone) {
+          emit(AuthState.authenticated(authResult.user));
+        }
       },
     );
   }
@@ -85,11 +93,15 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       ),
     );
 
-    result.fold(
-      (failure) => emit(AuthState.error(failure.message)),
+    await result.fold(
+      (failure) async {
+        emit(AuthState.error(failure.message));
+      },
       (authResult) async {
         await _connectSignaling();
-        emit(AuthState.authenticated(authResult.user));
+        if (!emit.isDone) {
+          emit(AuthState.authenticated(authResult.user));
+        }
       },
     );
   }

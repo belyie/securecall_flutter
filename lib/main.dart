@@ -147,11 +147,18 @@ class _AppContent extends StatelessWidget {
     }
 
     // Show register or login
+    // Use keys to preserve form state when switching between screens or on errors
     if (showRegister) {
-      return RegisterScreen(onLoginTap: onToggleAuthScreen);
+      return RegisterScreen(
+        key: const ValueKey('register_screen'),
+        onLoginTap: onToggleAuthScreen,
+      );
     }
 
-    return LoginScreen(onRegisterTap: onToggleAuthScreen);
+    return LoginScreen(
+      key: const ValueKey('login_screen'),
+      onRegisterTap: onToggleAuthScreen,
+    );
   }
 }
 
