@@ -3,6 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../presentation/blocs/chat/chat_bloc.dart';
 import '../../presentation/blocs/chat/chat_event.dart';
 import '../../presentation/blocs/chat/chat_state.dart';
+import '../../presentation/blocs/chat_list/chat_list_bloc.dart';
+import '../../presentation/blocs/chat_list/chat_list_event.dart';
 import '../../core/crypto/protocol.dart';
 
 class ChatMessage {
@@ -58,18 +60,19 @@ class _ChatScreenState extends State<ChatScreen> {
     super.dispose();
   }
 
-  void _sendMessage() {
+  void _sendMessage(ChatBloc chatBloc) {
     final text = _messageController.text.trim();
     if (text.isEmpty) return;
 
     _messageController.clear();
 
-    context.read<ChatBloc>().add(
-          ChatMessageSendRequested(
-            peerId: widget.peerId,
-            content: text,
-          ),
-        );
+    // Send message through BLoC (business logic)
+    chatBloc.add(
+      ChatMessageSendRequested(
+        peerId: widget.peerId,
+        content: text,
+      ),
+    );
 
     _scrollToBottom();
   }
@@ -88,6 +91,10 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Get theme and BLoC instances at the start (to avoid multiple InheritedWidget lookups)
+    final theme = Theme.of(context);
+    final chatBloc = context.read<ChatBloc>();
+    
     return BlocBuilder<ChatBloc, ChatState>(
       builder: (context, state) {
         return Scaffold(
@@ -96,7 +103,7 @@ class _ChatScreenState extends State<ChatScreen> {
             title: Row(
               children: [
                 CircleAvatar(
-                  backgroundColor: Theme.of(context).colorScheme.primary,
+                  backgroundColor: theme.colorScheme.primary,
                   child: Text(
                     widget.peerName[0].toUpperCase(),
                     style: const TextStyle(color: Colors.white),
@@ -169,13 +176,13 @@ class _ChatScreenState extends State<ChatScreen> {
           // Encryption info banner
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            color: Theme.of(context).colorScheme.surface,
+            color: theme.colorScheme.surface,
             child: Row(
               children: [
                 Icon(
                   Icons.enhanced_encryption,
                   size: 16,
-                  color: Theme.of(context).colorScheme.primary,
+                  color: theme.colorScheme.primary,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -193,7 +200,7 @@ class _ChatScreenState extends State<ChatScreen> {
           // Input field
           _InputField(
             messageController: _messageController,
-            onSendMessage: _sendMessage,
+            onSendMessage: () => _sendMessage(chatBloc),
           ),
         ],
       ),

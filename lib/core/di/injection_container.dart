@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/datasources/remote/dio_client.dart';
 import '../../data/datasources/local/secure_storage_service.dart';
 import '../../data/datasources/remote/auth_remote_datasource.dart';
+import '../../data/datasources/remote/message_remote_datasource.dart';
 import '../../data/repositories/auth_repository_impl.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../../domain/usecases/auth/login_usecase.dart';
@@ -14,6 +15,7 @@ import '../../presentation/blocs/auth/auth_bloc.dart';
 import '../../presentation/blocs/auth/auth_event.dart';
 import '../../presentation/blocs/call/call_bloc.dart';
 import '../../presentation/blocs/chat/chat_bloc.dart';
+import '../../presentation/blocs/chat_list/chat_list_bloc.dart';
 import '../../presentation/blocs/user/user_bloc.dart';
 import '../auth/token_manager.dart';
 import '../constants/app_constants.dart';
@@ -141,6 +143,10 @@ void _initDataSources() {
   sl.registerLazySingleton<AuthRemoteDataSource>(
     () => AuthRemoteDataSourceImpl(sl(instanceName: 'authClient')),
   );
+  
+  sl.registerLazySingleton<MessageRemoteDataSource>(
+    () => MessageRemoteDataSourceImpl(sl(instanceName: 'messageClient')),
+  );
 }
 
 void _initRepositories() {
@@ -188,6 +194,13 @@ void _initBlocs() {
   sl.registerFactory(
     () => UserBloc(
       authRemoteDataSource: sl(),
+    ),
+  );
+
+  sl.registerFactory(
+    () => ChatListBloc(
+      messageDataSource: sl(),
+      signaling: sl(),
     ),
   );
 }

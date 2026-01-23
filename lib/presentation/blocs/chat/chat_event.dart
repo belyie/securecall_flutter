@@ -47,3 +47,8 @@ class ChatMessageReceived extends ChatEvent {
   @override
   List<Object?> get props => [from, content, timestamp];
 }
+
+/// Request to scroll to bottom
+class ChatScrollToBottomRequested extends ChatEvent {
+  const ChatScrollToBottomRequested();
+}

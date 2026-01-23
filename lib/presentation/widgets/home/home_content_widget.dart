@@ -10,6 +10,9 @@ import '../../blocs/call/call_event.dart';
 import '../../blocs/call/call_state.dart';
 import '../../blocs/chat/chat_bloc.dart';
 import '../../blocs/chat/chat_event.dart';
+import '../../blocs/chat_list/chat_list_bloc.dart';
+import '../../blocs/chat_list/chat_list_event.dart';
+import '../../../core/network/signaling_client.dart';
 import '../home/calls_tab_content.dart';
 import '../home/chats_tab_content.dart';
 import '../home/contacts_tab_content.dart';
@@ -45,8 +48,15 @@ class _HomeContentWidgetState extends State<HomeContentWidget> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (_) => di.sl<CallBloc>(),
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider(
+          create: (_) => di.sl<CallBloc>(),
+        ),
+        BlocProvider(
+          create: (_) => di.sl<ChatListBloc>(),
+        ),
+      ],
       child: BlocListener<CallBloc, CallState>(
         listener: (context, state) {
           HomeScreenCallHandler.handleCallState(context, state);
@@ -83,26 +93,35 @@ class _HomeContentWidgetState extends State<HomeContentWidget> {
       context: context,
       builder: (dialogContext) => UserSearchDialog(
         onUserSelected: (user) {
-          _showContactActions(user);
+          // При нажатии на профиль сразу открываем чат
+          Navigator.of(dialogContext).pop();
+          _navigateToChatScreen(
+            userId: user.id,
+            peerName: user.name,
+            username: user.username,
+          );
         },
       ),
     );
   }
 
   void _showContactActions(UserEntity user) {
+    // Get BLoC instance at the start
+    final callBloc = context.read<CallBloc>();
+    
     showDialog(
       context: context,
       builder: (dialogContext) => _ContactActionDialog(
         userName: user.name,
         onCall: (isVideo) {
           Navigator.of(dialogContext).pop();
-          context.read<CallBloc>().add(
-                CallStartRequested(
-                  peerId: user.id,
-                  peerName: user.name,
-                  isVideo: isVideo,
-                ),
-              );
+          callBloc.add(
+            CallStartRequested(
+              peerId: user.id,
+              peerName: user.name,
+              isVideo: isVideo,
+            ),
+          );
         },
         onChat: () {
           Navigator.of(dialogContext).pop();
@@ -128,32 +147,60 @@ class _HomeContentWidgetState extends State<HomeContentWidget> {
     required String peerName,
     required String username,
   }) {
+    // Get BLoC instances at the start
+    final chatListBloc = context.read<ChatListBloc>();
+    
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => BlocProvider(
-          create: (_) => di.sl<ChatBloc>()
-            ..add(ChatMessagesLoadRequested(peerId: userId)),
+        builder: (context) => MultiBlocProvider(
+          providers: [
+            BlocProvider<ChatBloc>(
+              create: (_) {
+                final chatBloc = ChatBloc(
+                  signaling: di.sl<SignalingClient>(),
+                  onMessageSent: (peerId, message, timestamp) {
+                    chatListBloc.add(
+                      ChatListMessageSent(
+                        peerId: peerId,
+                        message: message,
+                        timestamp: timestamp,
+                      ),
+                    );
+                  },
+                );
+                chatBloc.add(ChatMessagesLoadRequested(peerId: userId));
+                return chatBloc;
+              },
+            ),
+            BlocProvider<CallBloc>(
+              create: (_) => di.sl<CallBloc>(),
+            ),
+          ],
           child: ChatScreen(
             peerId: userId,
             peerName: peerName,
             username: username,
             onVideoCall: () {
-              context.read<CallBloc>().add(
-                    CallStartRequested(
-                      peerId: userId,
-                      peerName: peerName,
-                      isVideo: true,
-                    ),
-                  );
+              // Get BLoC instance at the start
+              final callBloc = context.read<CallBloc>();
+              callBloc.add(
+                CallStartRequested(
+                  peerId: userId,
+                  peerName: peerName,
+                  isVideo: true,
+                ),
+              );
             },
             onAudioCall: () {
-              context.read<CallBloc>().add(
-                    CallStartRequested(
-                      peerId: userId,
-                      peerName: peerName,
-                      isVideo: false,
-                    ),
-                  );
+              // Get BLoC instance at the start
+              final callBloc = context.read<CallBloc>();
+              callBloc.add(
+                CallStartRequested(
+                  peerId: userId,
+                  peerName: peerName,
+                  isVideo: false,
+                ),
+              );
             },
           ),
         ),
@@ -215,12 +262,15 @@ class _HomeScaffold extends StatelessWidget {
   }
 
   void _showLogoutConfirmation(BuildContext context) {
+    // Get BLoC instance at the start
+    final authBloc = context.read<AuthBloc>();
+    
     showDialog(
       context: context,
       builder: (dialogContext) => _LogoutConfirmationDialog(
         onConfirm: () {
           Navigator.of(dialogContext).pop();
-          context.read<AuthBloc>().add(const AuthLogoutRequested());
+          authBloc.add(const AuthLogoutRequested());
         },
       ),
     );

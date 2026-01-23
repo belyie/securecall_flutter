@@ -1,0 +1,105 @@
+import '../../../core/error/exceptions.dart';
+import '../../../domain/entities/conversation_entity.dart';
+import 'dio_client.dart';
+
+/// Message remote data source interface
+abstract class MessageRemoteDataSource {
+  Future<List<ConversationEntity>> getConversationList({int limit = 20});
+}
+
+/// Message remote data source implementation
+class MessageRemoteDataSourceImpl implements MessageRemoteDataSource {
+  final DioClient _dioClient;
+
+  MessageRemoteDataSourceImpl(this._dioClient);
+
+  @override
+  Future<List<ConversationEntity>> getConversationList({int limit = 20}) async {
+    try {
+      final response = await _dioClient.get<Map<String, dynamic>>(
+        '/api/v1/messages/conversations',
+        queryParameters: {'limit': limit},
+      );
+
+      final conversationsData = response.data?['conversations'] as List<dynamic>?;
+      if (conversationsData == null) {
+        return [];
+      }
+
+      return conversationsData
+          .map((json) => _ConversationModel.fromJson(json as Map<String, dynamic>).toEntity())
+          .toList();
+    } on AppException {
+      rethrow;
+    } catch (e) {
+      throw ServerException(message: e.toString());
+    }
+  }
+}
+
+/// Internal model for conversation (matches server response)
+class _ConversationModel {
+  final String id;
+  final String type;
+  final String? name;
+  final String? avatarUrl;
+  final String? peerId;
+  final String? peerName;
+  final String? peerUsername;
+  final String? lastMessage;
+  final DateTime? lastMessageAt;
+  final int unreadCount;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  _ConversationModel({
+    required this.id,
+    required this.type,
+    this.name,
+    this.avatarUrl,
+    this.peerId,
+    this.peerName,
+    this.peerUsername,
+    this.lastMessage,
+    this.lastMessageAt,
+    this.unreadCount = 0,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory _ConversationModel.fromJson(Map<String, dynamic> json) {
+    return _ConversationModel(
+      id: json['id'] as String,
+      type: json['type'] as String? ?? 'private',
+      name: json['name'] as String?,
+      avatarUrl: json['avatar_url'] as String?,
+      peerId: json['peer_id'] as String?,
+      peerName: json['peer_name'] as String?,
+      peerUsername: json['peer_username'] as String?,
+      lastMessage: json['last_message'] as String?,
+      lastMessageAt: json['last_message_at'] != null
+          ? DateTime.parse(json['last_message_at'] as String)
+          : null,
+      unreadCount: (json['unread_count'] as int?) ?? 0,
+      createdAt: DateTime.parse(json['created_at'] as String),
+      updatedAt: DateTime.parse(json['updated_at'] as String),
+    );
+  }
+
+  ConversationEntity toEntity() {
+    return ConversationEntity(
+      id: id,
+      type: type,
+      name: name,
+      avatarUrl: avatarUrl,
+      peerId: peerId,
+      peerName: peerName,
+      peerUsername: peerUsername,
+      lastMessage: lastMessage,
+      lastMessageAt: lastMessageAt,
+      unreadCount: unreadCount,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+    );
+  }
+}
