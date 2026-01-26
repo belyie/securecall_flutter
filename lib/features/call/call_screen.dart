@@ -28,12 +28,16 @@ class _CallScreenState extends State<CallScreen> {
   bool _isMuted = false;
   bool _isCameraOff = false;
   bool _isSpeakerOn = true;
+  bool _isEncrypted = false;
+  IceConnectionQuality _iceQuality = IceConnectionQuality.unknown;
   Duration _callDuration = Duration.zero;
   Timer? _durationTimer;
   
   StreamSubscription<CallState>? _callStateSubscription;
   StreamSubscription<MediaStream>? _localStreamSubscription;
   StreamSubscription<MediaStream>? _remoteStreamSubscription;
+  StreamSubscription<bool>? _encryptionSubscription;
+  StreamSubscription<IceConnectionQuality>? _iceQualitySubscription;
 
   @override
   void initState() {
@@ -51,7 +55,7 @@ class _CallScreenState extends State<CallScreen> {
     _callStateSubscription = widget.webrtcService.callState.listen((state) {
       if (state == CallState.connected) {
         _startDurationTimer();
-      } else if (state == CallState.ended) {
+      } else if (state == CallState.ended || state == CallState.failed) {
         if (mounted) {
           Navigator.of(context).pop();
         }
@@ -71,6 +75,22 @@ class _CallScreenState extends State<CallScreen> {
       setState(() {
         _remoteRenderer.srcObject = stream;
       });
+    });
+
+    _encryptionSubscription = widget.webrtcService.encryptionStatus.listen((encrypted) {
+      if (mounted) {
+        setState(() {
+          _isEncrypted = encrypted;
+        });
+      }
+    });
+
+    _iceQualitySubscription = widget.webrtcService.iceQuality.listen((quality) {
+      if (mounted) {
+        setState(() {
+          _iceQuality = quality;
+        });
+      }
     });
   }
 
@@ -100,6 +120,8 @@ class _CallScreenState extends State<CallScreen> {
     _callStateSubscription?.cancel();
     _localStreamSubscription?.cancel();
     _remoteStreamSubscription?.cancel();
+    _encryptionSubscription?.cancel();
+    _iceQualitySubscription?.cancel();
     _localRenderer.dispose();
     _remoteRenderer.dispose();
     super.dispose();
@@ -146,6 +168,13 @@ class _CallScreenState extends State<CallScreen> {
             child: Column(
               children: [
                 const SizedBox(height: 20),
+                // Encryption indicator
+                _EncryptionIndicator(
+                  isEncrypted: _isEncrypted,
+                  iceQuality: _iceQuality,
+                  state: state,
+                ),
+                const SizedBox(height: 12),
                 // Peer name
                 Text(
                   widget.peerName,
@@ -210,16 +239,105 @@ class _CallScreenState extends State<CallScreen> {
   String _getStatusText(CallState state) {
     switch (state) {
       case CallState.ringing:
-        return widget.isIncoming ? 'Incoming call...' : 'Calling...';
+        return widget.isIncoming ? 'Входящий звонок...' : 'Вызов...';
       case CallState.connecting:
-        return 'Connecting...';
+        return 'Подключение...';
       case CallState.connected:
         return _formatDuration(_callDuration);
       case CallState.ended:
-        return 'Call ended';
-      default:
+        return 'Звонок завершён';
+      case CallState.failed:
+        return 'Ошибка соединения';
+      case CallState.idle:
         return '';
     }
+  }
+}
+
+/// Encryption status indicator widget
+class _EncryptionIndicator extends StatelessWidget {
+  final bool isEncrypted;
+  final IceConnectionQuality iceQuality;
+  final CallState state;
+
+  const _EncryptionIndicator({
+    required this.isEncrypted,
+    required this.iceQuality,
+    required this.state,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    // Don't show during ringing/idle states
+    if (state == CallState.ringing || state == CallState.idle) {
+      return const SizedBox.shrink();
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: _getBackgroundColor(),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            _getIcon(),
+            color: Colors.white,
+            size: 16,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            _getStatusText(),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Color _getBackgroundColor() {
+    if (state == CallState.failed) {
+      return Colors.red.withValues(alpha: 0.8);
+    }
+    if (isEncrypted) {
+      return Colors.green.withValues(alpha: 0.8);
+    }
+    if (state == CallState.connecting) {
+      return Colors.orange.withValues(alpha: 0.8);
+    }
+    return Colors.grey.withValues(alpha: 0.8);
+  }
+
+  IconData _getIcon() {
+    if (state == CallState.failed) {
+      return Icons.error_outline;
+    }
+    if (isEncrypted) {
+      return Icons.lock;
+    }
+    if (state == CallState.connecting) {
+      return Icons.sync;
+    }
+    return Icons.lock_open;
+  }
+
+  String _getStatusText() {
+    if (state == CallState.failed) {
+      return 'Соединение не удалось';
+    }
+    if (isEncrypted) {
+      return 'Зашифровано (DTLS-SRTP)';
+    }
+    if (state == CallState.connecting) {
+      return 'Установка защищённого соединения...';
+    }
+    return 'Ожидание шифрования';
   }
 }
 
@@ -284,7 +402,7 @@ class _IncomingCallControls extends StatelessWidget {
           onPressed: () {
             webrtcService.rejectCall();
           },
-          label: 'Decline',
+          label: 'Отклонить',
         ),
         _ControlButton(
           icon: Icons.call,
@@ -292,7 +410,7 @@ class _IncomingCallControls extends StatelessWidget {
           onPressed: () {
             webrtcService.acceptCall(isVideo);
           },
-          label: 'Accept',
+          label: 'Ответить',
         ),
       ],
     );
@@ -312,7 +430,7 @@ class _OutgoingCallControls extends StatelessWidget {
       onPressed: () {
         webrtcService.endCall();
       },
-      label: 'Cancel',
+      label: 'Отмена',
     );
   }
 }
@@ -349,20 +467,20 @@ class _ActiveCallControls extends StatelessWidget {
               icon: isMuted ? Icons.mic_off : Icons.mic,
               color: isMuted ? Colors.red : Colors.white.withValues(alpha: 0.3),
               onPressed: onMuteToggle,
-              label: isMuted ? 'Unmute' : 'Mute',
+              label: isMuted ? 'Вкл. микр.' : 'Выкл. микр.',
             ),
             if (isVideo)
               _ControlButton(
                 icon: isCameraOff ? Icons.videocam_off : Icons.videocam,
                 color: isCameraOff ? Colors.red : Colors.white.withValues(alpha: 0.3),
                 onPressed: onCameraToggle,
-                label: isCameraOff ? 'Camera On' : 'Camera Off',
+                label: isCameraOff ? 'Вкл. камеру' : 'Выкл. камеру',
               ),
             _ControlButton(
               icon: isSpeakerOn ? Icons.volume_up : Icons.volume_off,
               color: Colors.white.withValues(alpha: 0.3),
               onPressed: onSpeakerToggle,
-              label: isSpeakerOn ? 'Speaker' : 'Earpiece',
+              label: isSpeakerOn ? 'Динамик' : 'Наушник',
             ),
           ],
         ),
@@ -379,7 +497,7 @@ class _ActiveCallControls extends StatelessWidget {
                   onPressed: () {
                     webrtcService.switchCamera();
                   },
-                  label: 'Flip',
+                  label: 'Камера',
                   small: true,
                 ),
               ),
@@ -389,7 +507,7 @@ class _ActiveCallControls extends StatelessWidget {
               onPressed: () {
                 webrtcService.endCall();
               },
-              label: 'End',
+              label: 'Завершить',
               large: true,
             ),
           ],

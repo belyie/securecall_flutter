@@ -88,3 +88,13 @@ class CallEnded extends CallEvent {
 class CallIdle extends CallEvent {
   const CallIdle();
 }
+
+/// WebRTC call failed
+class CallFailed extends CallEvent {
+  final String reason;
+
+  const CallFailed({required this.reason});
+
+  @override
+  List<Object?> get props => [reason];
+}

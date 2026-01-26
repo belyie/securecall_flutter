@@ -32,6 +32,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     on<CallConnected>(_onCallConnected);
     on<CallEnded>(_onCallEnded);
     on<CallIdle>(_onCallIdle);
+    on<CallFailed>(_onCallFailed);
 
     _initSignaling();
     _initWebRTC();
@@ -61,7 +62,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
 
     // Listen to WebRTC state changes and dispatch events
     _webrtcStateSubscription = _webrtcService.callState.listen((webrtcState) {
-      if (state.peerId != null) {
+      if (state.peerId != null || webrtcState == webrtc.CallState.failed) {
         switch (webrtcState) {
           case webrtc.CallState.ringing:
             // Already handled
@@ -74,6 +75,9 @@ class CallBloc extends Bloc<CallEvent, CallState> {
             break;
           case webrtc.CallState.ended:
             add(const CallEnded());
+            break;
+          case webrtc.CallState.failed:
+            add(const CallFailed(reason: 'Не удалось установить соединение'));
             break;
           case webrtc.CallState.idle:
             add(const CallIdle());
@@ -174,6 +178,14 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     Emitter<CallState> emit,
   ) {
     emit(const CallState.idle());
+  }
+
+  void _onCallFailed(
+    CallFailed event,
+    Emitter<CallState> emit,
+  ) {
+    AppLogger.error('Call failed: ${event.reason}');
+    emit(CallState.error(event.reason));
   }
 
   @override

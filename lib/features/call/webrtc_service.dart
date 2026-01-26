@@ -12,6 +12,17 @@ enum CallState {
   connecting,
   connected,
   ended,
+  failed,
+}
+
+/// ICE connection quality
+enum IceConnectionQuality {
+  unknown,
+  checking,
+  connected,
+  completed,
+  disconnected,
+  failed,
 }
 
 class WebRTCService {
@@ -25,15 +36,25 @@ class WebRTCService {
   final _localStreamController = StreamController<MediaStream>.broadcast();
   final _remoteStreamController = StreamController<MediaStream>.broadcast();
   final _callStateController = StreamController<CallState>.broadcast();
+  final _iceQualityController = StreamController<IceConnectionQuality>.broadcast();
+  final _encryptionStatusController = StreamController<bool>.broadcast();
   
   String? _currentPeerId;
+  bool _isEncrypted = false;
+  IceConnectionQuality _iceQuality = IceConnectionQuality.unknown;
+  int _reconnectAttempts = 0;
+  static const int _maxReconnectAttempts = 3;
   
   Stream<MediaStream> get localStream => _localStreamController.stream;
   Stream<MediaStream> get remoteStream => _remoteStreamController.stream;
   Stream<CallState> get callState => _callStateController.stream;
+  Stream<IceConnectionQuality> get iceQuality => _iceQualityController.stream;
+  Stream<bool> get encryptionStatus => _encryptionStatusController.stream;
   
   CallState _state = CallState.idle;
   CallState get state => _state;
+  bool get isEncrypted => _isEncrypted;
+  IceConnectionQuality get currentIceQuality => _iceQuality;
 
   WebRTCService(this._signaling) {
     _signaling.messages.listen(_handleSignalingMessage);
@@ -127,24 +148,41 @@ class WebRTCService {
 
   /// Start an outgoing call
   Future<void> startCall(String peerId, bool isVideo) async {
+    AppLogger.info('Starting ${isVideo ? 'video' : 'audio'} call to $peerId');
     _currentPeerId = peerId;
+    _setEncrypted(false);
     
-    await _initializeMedia(isVideo);
-    await _createPeerConnection();
-    
-    _signaling.sendCallRequest(peerId, isVideo ? 'video' : 'audio');
-    _setState(CallState.ringing);
+    try {
+      await _initializeMedia(isVideo);
+      await _createPeerConnection();
+      
+      _signaling.sendCallRequest(peerId, isVideo ? 'video' : 'audio');
+      _setState(CallState.ringing);
+    } catch (e) {
+      AppLogger.error('Failed to start call', e);
+      _setState(CallState.failed);
+      _cleanup();
+    }
   }
 
   /// Accept an incoming call
   Future<void> acceptCall(bool isVideo) async {
     if (_currentPeerId == null) return;
     
-    await _initializeMedia(isVideo);
-    await _createPeerConnection();
+    AppLogger.info('Accepting ${isVideo ? 'video' : 'audio'} call from $_currentPeerId');
+    _setEncrypted(false);
     
-    _signaling.sendCallAccept(_currentPeerId!);
-    _setState(CallState.connecting);
+    try {
+      await _initializeMedia(isVideo);
+      await _createPeerConnection();
+      
+      _signaling.sendCallAccept(_currentPeerId!);
+      _setState(CallState.connecting);
+    } catch (e) {
+      AppLogger.error('Failed to accept call', e);
+      _setState(CallState.failed);
+      _cleanup();
+    }
   }
 
   /// Reject an incoming call
@@ -166,23 +204,38 @@ class WebRTCService {
   }
 
   Future<void> _initializeMedia(bool isVideo) async {
+    AppLogger.info('Initializing media: audio=true, video=$isVideo');
+    
     final mediaConstraints = <String, dynamic>{
-      'audio': true,
+      'audio': {
+        'echoCancellation': true,
+        'noiseSuppression': true,
+        'autoGainControl': true,
+      },
       'video': isVideo
           ? {
               'facingMode': 'user',
               'width': {'ideal': 1280},
               'height': {'ideal': 720},
+              'frameRate': {'ideal': 30},
             }
           : false,
     };
 
-    _localStream = await navigator.mediaDevices.getUserMedia(mediaConstraints);
-    _localStreamController.add(_localStream!);
+    try {
+      _localStream = await navigator.mediaDevices.getUserMedia(mediaConstraints);
+      _localStreamController.add(_localStream!);
+      AppLogger.info('Local media stream initialized');
+    } catch (e) {
+      AppLogger.error('Failed to get user media', e);
+      rethrow;
+    }
   }
 
   /// Fetch ICE servers (including TURN credentials) from server
   Future<List<Map<String, dynamic>>> _fetchIceServers() async {
+    AppLogger.info('Fetching ICE servers from ${AppConstants.iceServersUrl}');
+    
     try {
       final response = await http.get(
         Uri.parse(AppConstants.iceServersUrl),
@@ -190,18 +243,26 @@ class WebRTCService {
           'Authorization': 'Bearer $_authToken',
           'Content-Type': 'application/json',
         },
-      );
+      ).timeout(const Duration(seconds: 10));
       
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         final servers = data['ice_servers'] as List<dynamic>;
-        return servers.cast<Map<String, dynamic>>();
+        final iceServers = servers.cast<Map<String, dynamic>>();
+        AppLogger.info('ICE servers fetched successfully: ${iceServers.length} servers');
+        for (final server in iceServers) {
+          AppLogger.debug('ICE server: ${server['urls']}');
+        }
+        return iceServers;
+      } else {
+        AppLogger.warning('ICE servers request failed with status: ${response.statusCode}');
       }
     } catch (e) {
       AppLogger.error('Failed to fetch ICE servers', e);
     }
     
     // Fallback to public STUN servers only
+    AppLogger.warning('Using fallback STUN servers (no TURN - may fail behind strict NAT)');
     return [
       {'urls': AppConstants.stunServer},
       {'urls': 'stun:stun.l.google.com:19302'},
@@ -209,22 +270,30 @@ class WebRTCService {
   }
 
   Future<void> _createPeerConnection() async {
+    AppLogger.info('Creating peer connection...');
+    _reconnectAttempts = 0;
+    
     // Fetch ICE servers with TURN credentials from server
     final iceServers = await _fetchIceServers();
     
     final configuration = <String, dynamic>{
       'iceServers': iceServers,
+      'sdpSemantics': 'unified-plan',
+      'iceTransportPolicy': 'all', // Use both STUN and TURN
     };
 
     _peerConnection = await createPeerConnection(configuration);
+    AppLogger.info('Peer connection created');
 
     // Add local stream tracks
     _localStream?.getTracks().forEach((track) {
       _peerConnection?.addTrack(track, _localStream!);
+      AppLogger.debug('Added track: ${track.kind}');
     });
 
     // Handle remote stream
     _peerConnection?.onTrack = (RTCTrackEvent event) {
+      AppLogger.info('Remote track received: ${event.track.kind}');
       if (event.streams.isNotEmpty) {
         _remoteStream = event.streams[0];
         _remoteStreamController.add(_remoteStream!);
@@ -233,7 +302,8 @@ class WebRTCService {
 
     // Handle ICE candidates
     _peerConnection?.onIceCandidate = (RTCIceCandidate candidate) {
-      if (_currentPeerId != null) {
+      if (_currentPeerId != null && candidate.candidate != null) {
+        AppLogger.debug('ICE candidate: ${_parseIceCandidateType(candidate.candidate!)}');
         _signaling.sendIceCandidate(_currentPeerId!, {
           'candidate': candidate.candidate,
           'sdpMid': candidate.sdpMid,
@@ -242,22 +312,148 @@ class WebRTCService {
       }
     };
 
+    // Handle ICE gathering state
+    _peerConnection?.onIceGatheringState = (RTCIceGatheringState state) {
+      AppLogger.info('ICE gathering state: $state');
+    };
+
+    // Handle ICE connection state (more detailed than connection state)
+    _peerConnection?.onIceConnectionState = (RTCIceConnectionState state) {
+      AppLogger.info('ICE connection state: $state');
+      _handleIceConnectionState(state);
+    };
+
     // Handle connection state changes
     _peerConnection?.onConnectionState = (RTCPeerConnectionState state) {
-      switch (state) {
-        case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
-          _setState(CallState.connected);
-          break;
-        case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
-        case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
-        case RTCPeerConnectionState.RTCPeerConnectionStateClosed:
-          _setState(CallState.ended);
-          _cleanup();
-          break;
-        default:
-          break;
-      }
+      AppLogger.info('Peer connection state: $state');
+      _handlePeerConnectionState(state);
     };
+
+    // Handle signaling state
+    _peerConnection?.onSignalingState = (RTCSignalingState state) {
+      AppLogger.debug('Signaling state: $state');
+    };
+  }
+
+  /// Parse ICE candidate type for logging
+  String _parseIceCandidateType(String candidate) {
+    if (candidate.contains('typ host')) return 'host';
+    if (candidate.contains('typ srflx')) return 'srflx (STUN)';
+    if (candidate.contains('typ relay')) return 'relay (TURN)';
+    if (candidate.contains('typ prflx')) return 'prflx (peer reflexive)';
+    return 'unknown';
+  }
+
+  /// Handle ICE connection state changes
+  void _handleIceConnectionState(RTCIceConnectionState state) {
+    switch (state) {
+      case RTCIceConnectionState.RTCIceConnectionStateChecking:
+        _setIceQuality(IceConnectionQuality.checking);
+        break;
+      case RTCIceConnectionState.RTCIceConnectionStateConnected:
+        _setIceQuality(IceConnectionQuality.connected);
+        _setEncrypted(true); // DTLS-SRTP is active when ICE connects
+        _reconnectAttempts = 0;
+        break;
+      case RTCIceConnectionState.RTCIceConnectionStateCompleted:
+        _setIceQuality(IceConnectionQuality.completed);
+        _setEncrypted(true);
+        break;
+      case RTCIceConnectionState.RTCIceConnectionStateDisconnected:
+        _setIceQuality(IceConnectionQuality.disconnected);
+        AppLogger.warning('ICE disconnected - attempting to recover...');
+        _attemptIceRestart();
+        break;
+      case RTCIceConnectionState.RTCIceConnectionStateFailed:
+        _setIceQuality(IceConnectionQuality.failed);
+        _setEncrypted(false);
+        AppLogger.error('ICE connection failed');
+        _handleIceFailure();
+        break;
+      case RTCIceConnectionState.RTCIceConnectionStateClosed:
+        _setIceQuality(IceConnectionQuality.unknown);
+        _setEncrypted(false);
+        break;
+      default:
+        break;
+    }
+  }
+
+  /// Handle peer connection state changes
+  void _handlePeerConnectionState(RTCPeerConnectionState state) {
+    switch (state) {
+      case RTCPeerConnectionState.RTCPeerConnectionStateConnecting:
+        _setState(CallState.connecting);
+        break;
+      case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
+        _setState(CallState.connected);
+        AppLogger.info('Call connected - media is encrypted with DTLS-SRTP');
+        break;
+      case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
+        AppLogger.warning('Peer connection disconnected');
+        // Don't end call immediately - ICE might recover
+        break;
+      case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
+        AppLogger.error('Peer connection failed');
+        _setState(CallState.failed);
+        _cleanup();
+        break;
+      case RTCPeerConnectionState.RTCPeerConnectionStateClosed:
+        _setState(CallState.ended);
+        _cleanup();
+        break;
+      default:
+        break;
+    }
+  }
+
+  /// Attempt ICE restart on disconnection
+  Future<void> _attemptIceRestart() async {
+    if (_reconnectAttempts >= _maxReconnectAttempts) {
+      AppLogger.error('Max ICE restart attempts reached');
+      _setState(CallState.failed);
+      _cleanup();
+      return;
+    }
+
+    _reconnectAttempts++;
+    AppLogger.info('Attempting ICE restart (attempt $_reconnectAttempts/$_maxReconnectAttempts)');
+
+    try {
+      // Create new offer with ICE restart flag
+      final offer = await _peerConnection?.createOffer({
+        'iceRestart': true,
+      });
+      
+      if (offer != null) {
+        await _peerConnection?.setLocalDescription(offer);
+        if (_currentPeerId != null) {
+          _signaling.sendOffer(_currentPeerId!, offer.sdp!);
+        }
+      }
+    } catch (e) {
+      AppLogger.error('ICE restart failed', e);
+    }
+  }
+
+  /// Handle ICE failure
+  void _handleIceFailure() {
+    if (_reconnectAttempts < _maxReconnectAttempts) {
+      _attemptIceRestart();
+    } else {
+      _setState(CallState.failed);
+      _cleanup();
+    }
+  }
+
+  void _setIceQuality(IceConnectionQuality quality) {
+    _iceQuality = quality;
+    _iceQualityController.add(quality);
+  }
+
+  void _setEncrypted(bool encrypted) {
+    _isEncrypted = encrypted;
+    _encryptionStatusController.add(encrypted);
   }
 
   Future<void> _createOffer() async {
@@ -322,5 +518,7 @@ class WebRTCService {
     _localStreamController.close();
     _remoteStreamController.close();
     _callStateController.close();
+    _iceQualityController.close();
+    _encryptionStatusController.close();
   }
 }
