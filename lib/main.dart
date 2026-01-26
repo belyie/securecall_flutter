@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:firebase_core/firebase_core.dart';
 
 import 'core/di/injection_container.dart' as di;
 import 'core/localization/app_strings.dart';
@@ -22,6 +23,9 @@ void main() async {
     // .env file is optional, use defaults or build-time variables
     // Ignore error silently
   }
+  
+  // Initialize Firebase
+  await Firebase.initializeApp();
   
   // Initialize dependencies
   await di.initDependencies();

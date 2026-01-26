@@ -1,4 +1,4 @@
-package com.securecall.securecall_flutter
+package com.beliya.securecall
 
 import io.flutter.embedding.android.FlutterActivity
 
