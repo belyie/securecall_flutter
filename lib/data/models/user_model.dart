@@ -12,13 +12,67 @@ class UserModel extends UserEntity {
 
   /// Create from JSON
   factory UserModel.fromJson(Map<String, dynamic> json) {
-    return UserModel(
-      id: json['id'] as String,
-      username: json['username'] as String,
-      name: json['name'] as String,
-      photoUrl: json['photo_url'] as String?,
-      createdAt: DateTime.parse(json['created_at'] as String),
-    );
+    try {
+      // Safe parsing with null checks
+      final id = json['id']?.toString() ?? '';
+      if (id.isEmpty) {
+        throw const FormatException('Missing required field: id');
+      }
+      
+      final username = json['username']?.toString() ?? '';
+      if (username.isEmpty) {
+        throw const FormatException('Missing required field: username');
+      }
+      
+      final name = json['name']?.toString() ?? '';
+      if (name.isEmpty) {
+        throw const FormatException('Missing required field: name');
+      }
+      
+      final photoUrl = json['photo_url'] as String?;
+      
+      // Parse created_at safely
+      DateTime createdAt;
+      final createdAtValue = json['created_at'];
+      if (createdAtValue == null) {
+        // If created_at is missing, try to use updated_at or current time
+        final updatedAtValue = json['updated_at'];
+        if (updatedAtValue != null) {
+          if (updatedAtValue is String) {
+            createdAt = DateTime.parse(updatedAtValue);
+          } else {
+            createdAt = DateTime.parse(updatedAtValue.toString());
+          }
+        } else {
+          createdAt = DateTime.now();
+        }
+      } else if (createdAtValue is String) {
+        try {
+          createdAt = DateTime.parse(createdAtValue);
+        } catch (e) {
+          createdAt = DateTime.now();
+        }
+      } else {
+        try {
+          createdAt = DateTime.parse(createdAtValue.toString());
+        } catch (e) {
+          createdAt = DateTime.now();
+        }
+      }
+      
+      return UserModel(
+        id: id,
+        username: username,
+        name: name,
+        photoUrl: photoUrl,
+        createdAt: createdAt,
+      );
+    } catch (e, stackTrace) {
+      throw FormatException(
+        'Failed to parse UserModel from JSON: $json. Error: $e\nStackTrace: $stackTrace',
+        json,
+      );
+    }
   }
 
   /// Convert to JSON

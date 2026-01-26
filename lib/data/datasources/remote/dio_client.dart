@@ -54,6 +54,12 @@ class DioClient {
   
   /// Get TokenManager
   TokenManager? get tokenManager => _tokenManager;
+  
+  /// Retry a request with updated options
+  /// Used by token refresh interceptor
+  Future<Response<T>> retryRequest<T>(RequestOptions options) async {
+    return await _dio.fetch<T>(options);
+  }
 
   /// GET request
   Future<Response<T>> get<T>(
@@ -143,10 +149,29 @@ class DioClient {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
-        return const NetworkException(message: 'Connection timeout');
+        return const NetworkException(message: 'Connection timeout. Please check your internet connection.');
       
       case DioExceptionType.connectionError:
-        return const NetworkException(message: 'No internet connection');
+        // Check for specific error types
+        final errorMessage = error.message ?? '';
+        if (errorMessage.contains('Failed host lookup') || 
+            errorMessage.contains('host lookup')) {
+          // DNS error - server domain cannot be resolved
+          return const ServerException(
+            message: 'Server is unreachable. The server domain cannot be found. Please check if the server is running and accessible.',
+            statusCode: null,
+          );
+        } else if (errorMessage.contains('Connection refused') ||
+                   errorMessage.contains('connection refused')) {
+          // Server is not accepting connections
+          return const ServerException(
+            message: 'Server is not responding. The server may be down or not accepting connections.',
+            statusCode: null,
+          );
+        } else {
+          // General connection error
+          return const NetworkException(message: 'No internet connection. Please check your network settings.');
+        }
       
       case DioExceptionType.badResponse:
         return _handleBadResponse(error.response);
@@ -204,15 +229,23 @@ class DioClient {
           statusCode: 409,
         );
       case 500:
+        return const ServerException(
+          message: 'Internal server error. Something went wrong on the server. Please try again later or contact support.',
+          statusCode: 500,
+        );
       case 502:
+        return const ServerException(
+          message: 'Bad gateway. The server is acting as a gateway and received an invalid response. The server may be temporarily unavailable.',
+          statusCode: 502,
+        );
       case 503:
-        return ServerException(
-          message: message ?? 'Server error',
-          statusCode: statusCode,
+        return const ServerException(
+          message: 'Service unavailable. The server is temporarily unable to handle the request. Please try again later.',
+          statusCode: 503,
         );
       default:
         return ServerException(
-          message: message ?? 'Unknown error',
+          message: message ?? 'Server error occurred',
           statusCode: statusCode,
         );
     }
@@ -237,7 +270,16 @@ class _AuthInterceptor extends Interceptor {
     }
     
     // Add token to protected endpoints
-    final token = _client.token;
+    // Prefer TokenManager token (always up-to-date) over cached token
+    String? token;
+    final tokenManager = _client.tokenManager;
+    if (tokenManager != null) {
+      token = tokenManager.accessToken;
+    } else {
+      // Fallback to cached token if TokenManager not available
+      token = _client.token;
+    }
+    
     if (token != null) {
       options.headers['Authorization'] = 'Bearer $token';
     }
@@ -247,30 +289,78 @@ class _AuthInterceptor extends Interceptor {
 
 /// Logging interceptor for debugging (only logs in debug mode)
 class _LoggingInterceptor extends Interceptor {
+  final Map<String, DateTime> _requestTimestamps = {};
+
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
-    AppLogger.network(options.method, options.path);
+    final requestId = '${options.method}_${options.path}_${DateTime.now().millisecondsSinceEpoch}';
+    _requestTimestamps[requestId] = DateTime.now();
+    options.extra['requestId'] = requestId;
+
+    final fullUrl = '${options.baseUrl}${options.path}';
+    
+    AppLogger.networkRequest(
+      method: options.method,
+      url: fullUrl,
+      headers: options.headers,
+      queryParameters: options.queryParameters,
+      data: options.data,
+    );
+    
     handler.next(options);
   }
 
   @override
   void onResponse(Response response, ResponseInterceptorHandler handler) {
-    AppLogger.network(
-      response.requestOptions.method,
-      response.requestOptions.path,
-      statusCode: response.statusCode,
+    final requestId = response.requestOptions.extra['requestId'] as String?;
+    final startTime = requestId != null ? _requestTimestamps.remove(requestId) : null;
+    final duration = startTime != null 
+        ? DateTime.now().difference(startTime)
+        : null;
+
+    final fullUrl = '${response.requestOptions.baseUrl}${response.requestOptions.path}';
+    
+    AppLogger.networkResponse(
+      method: response.requestOptions.method,
+      url: fullUrl,
+      statusCode: response.statusCode ?? 0,
+      headers: response.headers.map,
+      data: response.data,
+      dataType: response.data?.runtimeType.toString(),
+      duration: duration,
     );
+    
     handler.next(response);
   }
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
-    AppLogger.network(
-      err.requestOptions.method,
-      err.requestOptions.path,
-      statusCode: err.response?.statusCode,
-      message: err.message,
+    final requestId = err.requestOptions.extra['requestId'] as String?;
+    final startTime = requestId != null ? _requestTimestamps.remove(requestId) : null;
+    final duration = startTime != null 
+        ? DateTime.now().difference(startTime)
+        : null;
+
+    final fullUrl = '${err.requestOptions.baseUrl}${err.requestOptions.path}';
+    
+    // Детальное логирование ошибки для отладки
+    AppLogger.debug('Network error details:');
+    AppLogger.debug('  Type: ${err.type}');
+    AppLogger.debug('  Message: ${err.message}');
+    AppLogger.debug('  Error: ${err.error}');
+    AppLogger.debug('  Response: ${err.response?.statusCode}');
+    AppLogger.debug('  StackTrace: ${err.stackTrace}');
+    
+    AppLogger.networkError(
+      method: err.requestOptions.method,
+      url: fullUrl,
+      statusCode: err.response?.statusCode ?? 0,
+      headers: err.response?.headers.map,
+      error: err.message,
+      responseData: err.response?.data,
+      duration: duration,
     );
+    
     handler.next(err);
   }
 }
@@ -278,8 +368,14 @@ class _LoggingInterceptor extends Interceptor {
 /// Token refresh interceptor - handles 401 errors by refreshing token
 class _TokenRefreshInterceptor extends Interceptor {
   final DioClient _client;
+  // Track requests that are already being retried to prevent infinite loops
+  final Set<String> _retryingRequests = {};
 
   _TokenRefreshInterceptor(this._client);
+
+  String _getRequestKey(RequestOptions options) {
+    return '${options.method}_${options.path}_${options.hashCode}';
+  }
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) async {
@@ -300,6 +396,16 @@ class _TokenRefreshInterceptor extends Interceptor {
       return;
     }
     
+    // Prevent infinite retry loops - if we're already retrying this request, stop
+    final requestKey = _getRequestKey(err.requestOptions);
+    if (_retryingRequests.contains(requestKey)) {
+      AppLogger.warning('Already retrying this request, preventing infinite loop: $path');
+      _retryingRequests.remove(requestKey);
+      await _client.onUnauthorized?.call();
+      handler.next(err);
+      return;
+    }
+    
     // Skip if no token manager
     final tokenManager = _client.tokenManager;
     if (tokenManager == null) {
@@ -316,27 +422,42 @@ class _TokenRefreshInterceptor extends Interceptor {
       return;
     }
     
-    // Try to refresh the token
-    final newToken = await tokenManager.handleUnauthorized();
+    // Mark this request as being retried
+    _retryingRequests.add(requestKey);
     
-    if (newToken == null) {
-      // Refresh failed, trigger logout
-      await _client.onUnauthorized?.call();
-      handler.next(err);
-      return;
-    }
-    
-    // Update token in client
-    _client.setToken(newToken);
-    
-    // Retry the original request with new token
     try {
-      final options = err.requestOptions;
-      options.headers['Authorization'] = 'Bearer $newToken';
+      // Try to refresh the token
+      final newToken = await tokenManager.handleUnauthorized();
       
-      final response = await _client._dio.fetch(options);
-      handler.resolve(response);
+      if (newToken == null) {
+        // Refresh failed, trigger logout
+        AppLogger.warning('Token refresh failed, triggering logout');
+        _retryingRequests.remove(requestKey);
+        await _client.onUnauthorized?.call();
+        handler.next(err);
+        return;
+      }
+      
+      // Update token in client
+      _client.setToken(newToken);
+      
+      // Retry the original request with new token
+      try {
+        final options = err.requestOptions;
+        options.headers['Authorization'] = 'Bearer $newToken';
+        
+        final response = await _client.retryRequest(options);
+        _retryingRequests.remove(requestKey);
+        handler.resolve(response);
+      } catch (e) {
+        AppLogger.error('Failed to retry request after token refresh', e);
+        _retryingRequests.remove(requestKey);
+        handler.next(err);
+      }
     } catch (e) {
+      AppLogger.error('Error during token refresh', e);
+      _retryingRequests.remove(requestKey);
+      await _client.onUnauthorized?.call();
       handler.next(err);
     }
   }

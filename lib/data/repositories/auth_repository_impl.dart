@@ -30,10 +30,10 @@ class AuthRepositoryImpl implements AuthRepository {
     try {
       // Validate input before sending
       if (username.trim().isEmpty) {
-        return Left(AuthFailure(message: 'Username is required', code: 400));
+        return const Left(AuthFailure(message: 'Username is required', code: 400));
       }
       if (password.isEmpty) {
-        return Left(AuthFailure(message: 'Password is required', code: 400));
+        return const Left(AuthFailure(message: 'Password is required', code: 400));
       }
 
       final result = await remoteDataSource.login(
@@ -100,13 +100,13 @@ class AuthRepositoryImpl implements AuthRepository {
     try {
       // Validate input before sending
       if (username.trim().isEmpty || username.trim().length < 3) {
-        return Left(AuthFailure(message: 'Username must be at least 3 characters', code: 400));
+        return const Left(AuthFailure(message: 'Username must be at least 3 characters', code: 400));
       }
       if (password.length < 8) {
-        return Left(AuthFailure(message: 'Password must be at least 8 characters', code: 400));
+        return const Left(AuthFailure(message: 'Password must be at least 8 characters', code: 400));
       }
       if (name.trim().isEmpty || name.trim().length < 1) {
-        return Left(AuthFailure(message: 'Name is required', code: 400));
+        return const Left(AuthFailure(message: 'Name is required', code: 400));
       }
 
       final result = await remoteDataSource.register(
@@ -176,8 +176,12 @@ class AuthRepositoryImpl implements AuthRepository {
       return Left(NetworkFailure(message: e.message));
     } on ServerException catch (e) {
       return Left(ServerFailure(message: e.message, code: e.statusCode));
+    } on AppException catch (e) {
+      // Log AppException separately
+      return Left(UnknownFailure(message: 'AppException: ${e.message} (code: ${e.statusCode})'));
     } catch (e) {
-      return Left(UnknownFailure(message: e.toString()));
+      // Log unexpected errors
+      return Left(UnknownFailure(message: 'Unexpected error: ${e.toString()}'));
     }
   }
 

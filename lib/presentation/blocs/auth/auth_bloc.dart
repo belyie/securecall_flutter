@@ -37,13 +37,24 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   ) async {
     emit(const AuthState.loading());
 
+    // First check if we have tokens - if not, skip API call
+    final tokenManager = di.sl<TokenManager>();
+    if (!tokenManager.hasTokens) {
+      AppLogger.debug('No tokens found, skipping auth check');
+      emit(const AuthState.unauthenticated());
+      return;
+    }
+
+    // If we have tokens, try to get current user
     final result = await getCurrentUserUseCase();
 
     await result.fold(
       (failure) async {
+        AppLogger.warning('Auth check failed: ${failure.message}');
         emit(const AuthState.unauthenticated());
       },
       (user) async {
+        AppLogger.debug('Auth check successful: ${user.id}, ${user.username}');
         await _connectSignaling();
         if (!emit.isDone) {
           emit(AuthState.authenticated(user));

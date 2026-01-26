@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/di/injection_container.dart' as di;
+import '../../../data/datasources/remote/message_remote_datasource.dart';
 import '../../../domain/entities/user_entity.dart';
 import '../../../features/chat/chat_screen.dart';
 import '../../blocs/auth/auth_bloc.dart';
@@ -12,6 +13,8 @@ import '../../blocs/chat/chat_bloc.dart';
 import '../../blocs/chat/chat_event.dart';
 import '../../blocs/chat_list/chat_list_bloc.dart';
 import '../../blocs/chat_list/chat_list_event.dart';
+import '../../blocs/contacts/contacts_bloc.dart';
+import '../../blocs/contacts/contacts_event.dart';
 import '../../../core/network/signaling_client.dart';
 import '../home/calls_tab_content.dart';
 import '../home/chats_tab_content.dart';
@@ -25,26 +28,13 @@ import 'home_screen_fab.dart';
 
 /// Main content widget for home screen
 /// Optimized with const constructors and proper widget separation
-class HomeContentWidget extends StatefulWidget {
+class HomeContentWidget extends StatelessWidget {
   final UserEntity? user;
 
   const HomeContentWidget({
     super.key,
     required this.user,
   });
-
-  @override
-  State<HomeContentWidget> createState() => _HomeContentWidgetState();
-}
-
-class _HomeContentWidgetState extends State<HomeContentWidget> {
-  int _selectedIndex = 0;
-
-  void _onDestinationSelected(int index) {
-    setState(() {
-      _selectedIndex = index;
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -56,76 +46,66 @@ class _HomeContentWidgetState extends State<HomeContentWidget> {
         BlocProvider(
           create: (_) => di.sl<ChatListBloc>(),
         ),
+        BlocProvider(
+          create: (_) => di.sl<ContactsBloc>(),
+        ),
       ],
       child: BlocListener<CallBloc, CallState>(
         listener: (context, state) {
           HomeScreenCallHandler.handleCallState(context, state);
         },
-        child: _HomeScaffold(
-          user: widget.user,
-          selectedIndex: _selectedIndex,
-          onDestinationSelected: _onDestinationSelected,
-          onNewChat: _showNewChatDialog,
-          onAddContact: _showAddContactDialog,
-          onProfileTap: _showProfileDialog,
+        child: _HomeContentStateful(
+          user: user,
         ),
       ),
     );
   }
+}
 
-  void _showNewChatDialog() {
-    showDialog(
-      context: context,
-      builder: (dialogContext) => UserSearchDialog(
-        onUserSelected: (user) {
-          _navigateToChatScreen(
-            userId: user.id,
-            peerName: user.name,
-            username: user.username,
-          );
-        },
-      ),
+/// Stateful widget for managing selected tab index
+class _HomeContentStateful extends StatefulWidget {
+  final UserEntity? user;
+
+  const _HomeContentStateful({
+    required this.user,
+  });
+
+  @override
+  State<_HomeContentStateful> createState() => _HomeContentStatefulState();
+}
+
+class _HomeContentStatefulState extends State<_HomeContentStateful> {
+  int _selectedIndex = 0;
+
+  void _onDestinationSelected(int index) {
+    setState(() {
+      _selectedIndex = index;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _HomeScaffold(
+      user: widget.user,
+      selectedIndex: _selectedIndex,
+      onDestinationSelected: _onDestinationSelected,
+      onNewChat: () => _showNewChatDialog(context),
+      onAddContact: () => _showAddContactDialog(context),
+      onProfileTap: () => _showProfileDialog(context),
     );
   }
 
-  void _showAddContactDialog() {
-    showDialog(
-      context: context,
-      builder: (dialogContext) => UserSearchDialog(
-        onUserSelected: (user) {
-          // При нажатии на профиль сразу открываем чат
-          Navigator.of(dialogContext).pop();
-          _navigateToChatScreen(
-            userId: user.id,
-            peerName: user.name,
-            username: user.username,
-          );
-        },
-      ),
-    );
-  }
-
-  void _showContactActions(UserEntity user) {
-    // Get BLoC instance at the start
-    final callBloc = context.read<CallBloc>();
+  void _showNewChatDialog(BuildContext context) {
+    final chatListBloc = context.read<ChatListBloc>();
     
     showDialog(
       context: context,
-      builder: (dialogContext) => _ContactActionDialog(
-        userName: user.name,
-        onCall: (isVideo) {
-          Navigator.of(dialogContext).pop();
-          callBloc.add(
-            CallStartRequested(
-              peerId: user.id,
-              peerName: user.name,
-              isVideo: isVideo,
-            ),
-          );
-        },
-        onChat: () {
+      builder: (dialogContext) => UserSearchDialog(
+        onUserSelected: (user) {
           Navigator.of(dialogContext).pop();
           _navigateToChatScreen(
+            context: context,
+            chatListBloc: chatListBloc,
             userId: user.id,
             peerName: user.name,
             username: user.username,
@@ -135,7 +115,30 @@ class _HomeContentWidgetState extends State<HomeContentWidget> {
     );
   }
 
-  void _showProfileDialog() {
+  void _showAddContactDialog(BuildContext context) {
+    final contactsBloc = context.read<ContactsBloc>();
+    
+    showDialog(
+      context: context,
+      builder: (dialogContext) => UserSearchDialog(
+        onUserSelected: (user) {
+          Navigator.of(dialogContext).pop();
+          // Add contact instead of navigating to chat
+          contactsBloc.add(ContactAddRequested(user.id));
+          
+          // Show success message
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('${user.name} добавлен в контакты'),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _showProfileDialog(BuildContext context) {
     final user = widget.user;
     if (user != null) {
       ProfileDialog.show(context, user);
@@ -143,21 +146,31 @@ class _HomeContentWidgetState extends State<HomeContentWidget> {
   }
 
   void _navigateToChatScreen({
+    required BuildContext context,
+    required ChatListBloc chatListBloc,
     required String userId,
     required String peerName,
     required String username,
   }) {
-    // Get BLoC instances at the start
-    final chatListBloc = context.read<ChatListBloc>();
-    
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => MultiBlocProvider(
+        builder: (newContext) => MultiBlocProvider(
           providers: [
             BlocProvider<ChatBloc>(
               create: (_) {
+                // Get current user ID from AuthBloc if available
+                String? currentUserId;
+                try {
+                  final authBloc = newContext.read<AuthBloc>();
+                  currentUserId = authBloc.state.user?.id;
+                } catch (_) {
+                  // AuthBloc not in context, will try to get from storage
+                }
+                
                 final chatBloc = ChatBloc(
                   signaling: di.sl<SignalingClient>(),
+                  messageDataSource: di.sl<MessageRemoteDataSource>(),
+                  currentUserId: currentUserId,
                   onMessageSent: (peerId, message, timestamp) {
                     chatListBloc.add(
                       ChatListMessageSent(
@@ -181,8 +194,7 @@ class _HomeContentWidgetState extends State<HomeContentWidget> {
             peerName: peerName,
             username: username,
             onVideoCall: () {
-              // Get BLoC instance at the start
-              final callBloc = context.read<CallBloc>();
+              final callBloc = newContext.read<CallBloc>();
               callBloc.add(
                 CallStartRequested(
                   peerId: userId,
@@ -192,8 +204,7 @@ class _HomeContentWidgetState extends State<HomeContentWidget> {
               );
             },
             onAudioCall: () {
-              // Get BLoC instance at the start
-              final callBloc = context.read<CallBloc>();
+              final callBloc = newContext.read<CallBloc>();
               callBloc.add(
                 CallStartRequested(
                   peerId: userId,
@@ -230,6 +241,7 @@ class _HomeScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final authBloc = context.read<AuthBloc>();
     return Scaffold(
       appBar: HomeAppBar(
         user: user,
@@ -238,7 +250,15 @@ class _HomeScaffold extends StatelessWidget {
           // TODO: Navigate to settings screen
         },
         onLogoutTap: () {
-          _showLogoutConfirmation(context);
+          showDialog(
+            context: context,
+            builder: (dialogContext) => _LogoutConfirmationDialog(
+              onConfirm: () {
+                Navigator.of(dialogContext).pop();
+                authBloc.add(const AuthLogoutRequested());
+              },
+            ),
+          );
         },
       ),
       body: IndexedStack(
@@ -261,20 +281,6 @@ class _HomeScaffold extends StatelessWidget {
     );
   }
 
-  void _showLogoutConfirmation(BuildContext context) {
-    // Get BLoC instance at the start
-    final authBloc = context.read<AuthBloc>();
-    
-    showDialog(
-      context: context,
-      builder: (dialogContext) => _LogoutConfirmationDialog(
-        onConfirm: () {
-          Navigator.of(dialogContext).pop();
-          authBloc.add(const AuthLogoutRequested());
-        },
-      ),
-    );
-  }
 }
 
 /// Logout confirmation dialog
@@ -303,49 +309,6 @@ class _LogoutConfirmationDialog extends StatelessWidget {
             foregroundColor: theme.colorScheme.error,
           ),
           child: const Text('Выйти'),
-        ),
-      ],
-    );
-  }
-}
-
-/// Contact action dialog
-/// Optimized with const constructor
-class _ContactActionDialog extends StatelessWidget {
-  final String userName;
-  final ValueChanged<bool> onCall;
-  final VoidCallback onChat;
-
-  const _ContactActionDialog({
-    required this.userName,
-    required this.onCall,
-    required this.onChat,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(userName),
-      content: const Text('Выберите действие'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Отмена'),
-        ),
-        TextButton.icon(
-          onPressed: onChat,
-          icon: const Icon(Icons.chat),
-          label: const Text('Чат'),
-        ),
-        TextButton.icon(
-          onPressed: () => onCall(false),
-          icon: const Icon(Icons.call),
-          label: const Text('Звонок'),
-        ),
-        TextButton.icon(
-          onPressed: () => onCall(true),
-          icon: const Icon(Icons.videocam),
-          label: const Text('Видео'),
         ),
       ],
     );

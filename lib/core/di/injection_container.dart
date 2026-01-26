@@ -5,21 +5,28 @@ import '../../data/datasources/remote/dio_client.dart';
 import '../../data/datasources/local/secure_storage_service.dart';
 import '../../data/datasources/remote/auth_remote_datasource.dart';
 import '../../data/datasources/remote/message_remote_datasource.dart';
+import '../../data/datasources/remote/contact_remote_datasource.dart';
 import '../../data/repositories/auth_repository_impl.dart';
+import '../../data/repositories/contact_repository_impl.dart';
 import '../../domain/repositories/auth_repository.dart';
+import '../../domain/repositories/contact_repository.dart';
 import '../../domain/usecases/auth/login_usecase.dart';
 import '../../domain/usecases/auth/register_usecase.dart';
 import '../../domain/usecases/auth/logout_usecase.dart';
 import '../../domain/usecases/auth/get_current_user_usecase.dart';
+import '../../domain/usecases/contact/get_contacts_usecase.dart';
+import '../../domain/usecases/contact/add_contact_usecase.dart';
+import '../../domain/usecases/contact/remove_contact_usecase.dart';
 import '../../presentation/blocs/auth/auth_bloc.dart';
 import '../../presentation/blocs/auth/auth_event.dart';
 import '../../presentation/blocs/call/call_bloc.dart';
-import '../../presentation/blocs/chat/chat_bloc.dart';
 import '../../presentation/blocs/chat_list/chat_list_bloc.dart';
 import '../../presentation/blocs/user/user_bloc.dart';
+import '../../presentation/blocs/contacts/contacts_bloc.dart';
 import '../auth/token_manager.dart';
 import '../constants/app_constants.dart';
 import '../network/signaling_client.dart';
+import '../utils/logger.dart';
 import '../../features/call/webrtc_service.dart';
 
 final sl = GetIt.instance;
@@ -54,12 +61,10 @@ Future<void> initDependencies() async {
   final tokenManager = sl<TokenManager>();
   await tokenManager.initialize();
   
-  // Set token in DioClients after initialization
+  // Set token in DioClient after initialization
   if (tokenManager.accessToken != null) {
-    final authClient = sl<DioClient>(instanceName: 'authClient');
-    final messageClient = sl<DioClient>(instanceName: 'messageClient');
-    authClient.setToken(tokenManager.accessToken);
-    messageClient.setToken(tokenManager.accessToken);
+    final dioClient = sl<DioClient>();
+    dioClient.setToken(tokenManager.accessToken);
   }
 }
 
@@ -75,16 +80,9 @@ Future<void> _initExternal() async {
 }
 
 void _initCore() {
-  // Dio Client for Auth Server
+  // Single Dio Client for all API requests (auth and messages use same baseUrl)
   sl.registerLazySingleton<DioClient>(
-    () => DioClient(baseUrl: AppConstants.authServerUrl),
-    instanceName: 'authClient',
-  );
-  
-  // Dio Client for Message Server
-  sl.registerLazySingleton<DioClient>(
-    () => DioClient(baseUrl: AppConstants.messageServerUrl),
-    instanceName: 'messageClient',
+    () => DioClient(baseUrl: AppConstants.baseUrl),
   );
   
   // Signaling Client
@@ -116,19 +114,20 @@ void _initTokenManager() {
     },
   );
   
-  // Connect TokenManager to DioClients
-  final authClient = sl<DioClient>(instanceName: 'authClient');
-  final messageClient = sl<DioClient>(instanceName: 'messageClient');
+  // Connect TokenManager to DioClient (after both are registered)
+  final dioClient = sl<DioClient>();
   final tokenManager = sl<TokenManager>();
   
-  authClient.setTokenManager(tokenManager);
-  messageClient.setTokenManager(tokenManager);
+  // Set up token update callback to sync with DioClient
+  tokenManager.onTokenUpdated = (token) {
+    dioClient.setToken(token);
+    AppLogger.debug('Token synced to DioClient');
+  };
+  
+  dioClient.setTokenManager(tokenManager);
   
   // Set up unauthorized callback
-  authClient.onUnauthorized = () async {
-    _authBlocRef?.add(const AuthForceLogoutRequested(reason: 'Session expired'));
-  };
-  messageClient.onUnauthorized = () async {
+  dioClient.onUnauthorized = () async {
     _authBlocRef?.add(const AuthForceLogoutRequested(reason: 'Session expired'));
   };
 }
@@ -141,11 +140,15 @@ void _initDataSources() {
   
   // Remote
   sl.registerLazySingleton<AuthRemoteDataSource>(
-    () => AuthRemoteDataSourceImpl(sl(instanceName: 'authClient')),
+    () => AuthRemoteDataSourceImpl(sl<DioClient>()),
   );
   
   sl.registerLazySingleton<MessageRemoteDataSource>(
-    () => MessageRemoteDataSourceImpl(sl(instanceName: 'messageClient')),
+    () => MessageRemoteDataSourceImpl(sl<DioClient>()),
+  );
+  
+  sl.registerLazySingleton<ContactRemoteDataSource>(
+    () => ContactRemoteDataSourceImpl(sl<DioClient>()),
   );
 }
 
@@ -154,8 +157,14 @@ void _initRepositories() {
     () => AuthRepositoryImpl(
       remoteDataSource: sl(),
       secureStorage: sl(),
-      dioClient: sl(instanceName: 'authClient'),
+      dioClient: sl<DioClient>(),
       tokenManager: sl(),
+    ),
+  );
+  
+  sl.registerLazySingleton<ContactRepository>(
+    () => ContactRepositoryImpl(
+      remoteDataSource: sl(),
     ),
   );
 }
@@ -166,6 +175,11 @@ void _initUseCases() {
   sl.registerLazySingleton(() => RegisterUseCase(sl()));
   sl.registerLazySingleton(() => LogoutUseCase(sl()));
   sl.registerLazySingleton(() => GetCurrentUserUseCase(sl()));
+  
+  // Contact use cases
+  sl.registerLazySingleton(() => GetContactsUseCase(sl()));
+  sl.registerLazySingleton(() => AddContactUseCase(sl()));
+  sl.registerLazySingleton(() => RemoveContactUseCase(sl()));
 }
 
 void _initBlocs() {
@@ -185,11 +199,7 @@ void _initBlocs() {
     ),
   );
 
-  sl.registerFactory(
-    () => ChatBloc(
-      signaling: sl(),
-    ),
-  );
+  // ChatBloc is created per-screen in UI, not here
 
   sl.registerFactory(
     () => UserBloc(
@@ -197,10 +207,19 @@ void _initBlocs() {
     ),
   );
 
-  sl.registerFactory(
+  // ChatListBloc as singleton for global access
+  sl.registerLazySingleton(
     () => ChatListBloc(
       messageDataSource: sl(),
       signaling: sl(),
+    ),
+  );
+
+  sl.registerFactory(
+    () => ContactsBloc(
+      getContactsUseCase: sl(),
+      addContactUseCase: sl(),
+      removeContactUseCase: sl(),
     ),
   );
 }

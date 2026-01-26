@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/network/signaling_client.dart';
 import '../../../core/utils/logger.dart';
+import '../../../data/datasources/remote/message_remote_datasource.dart';
 import '../../../features/chat/chat_screen.dart';
 import 'chat_event.dart';
 import 'chat_state.dart';
@@ -12,15 +13,21 @@ typedef OnMessageSent = void Function(String peerId, String message, DateTime ti
 /// BLoC for managing chat state
 class ChatBloc extends Bloc<ChatEvent, ChatState> {
   final SignalingClient _signaling;
+  final MessageRemoteDataSource _messageDataSource;
   final OnMessageSent? _onMessageSent;
+  final String? _currentUserId;
   StreamSubscription<SignalingMessage>? _signalingSubscription;
   String? _currentPeerId;
 
   ChatBloc({
     required SignalingClient signaling,
+    required MessageRemoteDataSource messageDataSource,
     OnMessageSent? onMessageSent,
+    String? currentUserId,
   })  : _signaling = signaling,
+        _messageDataSource = messageDataSource,
         _onMessageSent = onMessageSent,
+        _currentUserId = currentUserId,
         super(const ChatState.initial()) {
     on<ChatMessagesLoadRequested>(_onMessagesLoadRequested);
     on<ChatMessageSendRequested>(_onMessageSendRequested);
@@ -49,10 +56,39 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     _currentPeerId = event.peerId;
     emit(const ChatState.loading());
 
-    // TODO: Load messages from server
-    // For now, just emit empty list
-    await Future.delayed(const Duration(milliseconds: 300));
-    emit(const ChatState.loaded([]));
+    try {
+      // Load messages from server
+      final messagesData = await _messageDataSource.getMessages(event.peerId);
+      
+      // Convert to ChatMessage list
+      final messages = messagesData.map((json) {
+        final senderId = json['sender_id'] as String? ?? json['senderId'] as String? ?? '';
+        final isMe = _currentUserId != null && senderId == _currentUserId;
+        
+        return ChatMessage(
+          id: json['id']?.toString() ?? json['id'].toString(),
+          senderId: senderId,
+          content: json['content'] as String? ?? '',
+          timestamp: json['created_at'] is String
+              ? DateTime.parse(json['created_at'] as String)
+              : DateTime.fromMillisecondsSinceEpoch(
+                  (json['created_at'] as int?) ?? 
+                  (json['timestamp'] as int?) ?? 
+                  DateTime.now().millisecondsSinceEpoch),
+          isMe: isMe,
+          isDelivered: json['delivered'] as bool? ?? true,
+          isRead: json['read'] as bool? ?? false,
+        );
+      }).toList();
+      
+      // Sort by timestamp (oldest first)
+      messages.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      
+      emit(ChatState.loaded(messages));
+    } catch (e) {
+      AppLogger.error('Failed to load messages', e);
+      emit(ChatState.error('Не удалось загрузить сообщения: $e'));
+    }
   }
 
   Future<void> _onMessageSendRequested(
@@ -63,23 +99,62 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
       final timestamp = DateTime.now();
       
       // Optimistic update
-      final message = ChatMessage(
-        id: timestamp.millisecondsSinceEpoch.toString(),
-        senderId: 'me', // TODO: Get actual user ID
+      final tempMessage = ChatMessage(
+        id: 'temp_${timestamp.millisecondsSinceEpoch}',
+        senderId: _currentUserId ?? 'me',
         content: event.content,
         timestamp: timestamp,
         isMe: true,
       );
 
-      emit(ChatState.loaded([...state.messages, message]));
+      emit(ChatState.loaded([...state.messages, tempMessage]));
 
-      // Send via signaling
+      // Send via API first (to save on server)
+      Map<String, dynamic>? savedMessage;
+      try {
+        savedMessage = await _messageDataSource.sendMessage(event.peerId, event.content);
+        AppLogger.debug('Message saved to server: ${savedMessage['id']}');
+      } catch (e) {
+        AppLogger.warning('Failed to save message to server, but will send via WebSocket: $e');
+      }
+
+      // Also send via signaling (WebSocket) for real-time delivery
       _signaling.sendChatMessage(event.peerId, event.content);
+
+      // Update message with server response if available
+      if (savedMessage != null) {
+        final savedId = savedMessage['id']?.toString() ?? savedMessage['id'].toString();
+        final savedTimestamp = savedMessage['created_at'] is String
+            ? DateTime.parse(savedMessage['created_at'] as String)
+            : timestamp;
+        
+        // Replace temp message with saved one
+        final updatedMessages = state.messages.map((msg) {
+          if (msg.id == tempMessage.id) {
+            return ChatMessage(
+              id: savedId,
+              senderId: msg.senderId,
+              content: msg.content,
+              timestamp: savedTimestamp,
+              isMe: msg.isMe,
+              isDelivered: true,
+            );
+          }
+          return msg;
+        }).toList();
+        
+        emit(ChatState.loaded(updatedMessages));
+      }
 
       // Notify chat list about sent message
       _onMessageSent?.call(event.peerId, event.content, timestamp);
     } catch (e) {
       AppLogger.error('Failed to send message', e);
+      // Remove optimistic message on error
+      final messagesWithoutFailed = state.messages
+          .where((msg) => !msg.id.startsWith('temp_'))
+          .toList();
+      emit(ChatState.loaded(messagesWithoutFailed));
       emit(ChatState.error('Ошибка отправки сообщения: $e'));
     }
   }
@@ -102,12 +177,20 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
       return;
     }
 
+    // Check if message already exists (avoid duplicates)
+    final messageId = 'ws_${event.timestamp}_${event.from}';
+    if (state.messages.any((msg) => msg.id == messageId)) {
+      return;
+    }
+
+    final isMe = _currentUserId != null && event.from == _currentUserId;
+    
     final message = ChatMessage(
-      id: event.timestamp.toString(),
+      id: messageId,
       senderId: event.from,
       content: event.content,
       timestamp: DateTime.fromMillisecondsSinceEpoch(event.timestamp * 1000),
-      isMe: false,
+      isMe: isMe,
       isDelivered: true,
     );
 

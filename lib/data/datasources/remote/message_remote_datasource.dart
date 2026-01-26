@@ -5,6 +5,12 @@ import 'dio_client.dart';
 /// Message remote data source interface
 abstract class MessageRemoteDataSource {
   Future<List<ConversationEntity>> getConversationList({int limit = 20});
+  
+  /// Get messages for a conversation with a peer
+  Future<List<Map<String, dynamic>>> getMessages(String peerId, {int limit = 50, int? before});
+  
+  /// Send a message to a peer
+  Future<Map<String, dynamic>> sendMessage(String peerId, String content);
 }
 
 /// Message remote data source implementation
@@ -29,6 +35,63 @@ class MessageRemoteDataSourceImpl implements MessageRemoteDataSource {
       return conversationsData
           .map((json) => _ConversationModel.fromJson(json as Map<String, dynamic>).toEntity())
           .toList();
+    } on AppException {
+      rethrow;
+    } catch (e) {
+      throw ServerException(message: e.toString());
+    }
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getMessages(String peerId, {int limit = 50, int? before}) async {
+    try {
+      final queryParams = <String, dynamic>{
+        'limit': limit,
+        if (before != null) 'before': before,
+      };
+      
+      final response = await _dioClient.get<Map<String, dynamic>>(
+        '/api/v1/messages/$peerId',
+        queryParameters: queryParams,
+      );
+
+      final messagesData = response.data?['messages'] as List<dynamic>?;
+      if (messagesData == null) {
+        return [];
+      }
+
+      return messagesData
+          .map((json) => json as Map<String, dynamic>)
+          .toList();
+    } on ServerException catch (e) {
+      // If 404 - chat doesn't exist yet, return empty list instead of error
+      if (e.statusCode == 404) {
+        return [];
+      }
+      rethrow;
+    } on AppException {
+      rethrow;
+    } catch (e) {
+      throw ServerException(message: e.toString());
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> sendMessage(String peerId, String content) async {
+    try {
+      final response = await _dioClient.post<Map<String, dynamic>>(
+        '/api/v1/messages',
+        data: {
+          'peer_id': peerId,
+          'content': content,
+        },
+      );
+
+      if (response.data == null) {
+        throw const ServerException(message: 'Response data is null');
+      }
+
+      return response.data!;
     } on AppException {
       rethrow;
     } catch (e) {

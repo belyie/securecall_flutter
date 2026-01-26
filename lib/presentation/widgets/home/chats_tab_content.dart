@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/di/injection_container.dart' as di;
 import '../../../core/localization/app_strings.dart';
+import '../../../data/datasources/remote/message_remote_datasource.dart';
 import '../../../domain/entities/conversation_entity.dart';
 import '../../../domain/entities/user_entity.dart';
+import '../../blocs/auth/auth_bloc.dart';
 import '../../blocs/chat_list/chat_list_bloc.dart';
 import '../../blocs/chat_list/chat_list_event.dart';
 import '../../blocs/chat_list/chat_list_state.dart';
-import '../../blocs/auth/auth_bloc.dart';
-import '../../blocs/auth/auth_state.dart';
 import '../common/empty_state.dart';
 import '../common/user_avatar.dart';
 import '../../../features/chat/chat_screen.dart';
@@ -32,21 +32,28 @@ class ChatsTabContent extends StatefulWidget {
 }
 
 class _ChatsTabContentState extends State<ChatsTabContent> {
-  @override
-  void initState() {
-    super.initState();
-    // Load chat list when tab is opened
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<ChatListBloc>().add(const ChatListLoadRequested());
-    });
-  }
+  bool _hasLoaded = false;
 
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<ChatListBloc, ChatListState>(
       builder: (context, state) {
-        if (state.status == ChatListStatus.initial ||
-            state.status == ChatListStatus.loading) {
+        // Auto-load on initial state (only once)
+        if (state.status == ChatListStatus.initial && !_hasLoaded) {
+          _hasLoaded = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            try {
+              final bloc = context.read<ChatListBloc>();
+              bloc.add(const ChatListLoadRequested());
+            } catch (e) {
+              // BLoC might be disposed, ignore
+            }
+          });
+          return const Center(child: CircularProgressIndicator());
+        }
+        
+        if (state.status == ChatListStatus.loading) {
           return const Center(child: CircularProgressIndicator());
         }
 
@@ -125,9 +132,20 @@ class _ChatsTabContentState extends State<ChatsTabContent> {
           providers: [
             BlocProvider<ChatBloc>(
               create: (_) {
+                // Get current user ID from AuthBloc if available
+                String? currentUserId;
+                try {
+                  final authBloc = context.read<AuthBloc>();
+                  currentUserId = authBloc.state.user?.id;
+                } catch (_) {
+                  // AuthBloc not in context
+                }
+                
                 // Set up callback to update chat list when message is sent
                 final chatBloc = ChatBloc(
                   signaling: di.sl<SignalingClient>(),
+                  messageDataSource: di.sl<MessageRemoteDataSource>(),
+                  currentUserId: currentUserId,
                   onMessageSent: (peerId, message, timestamp) {
                     chatListBloc.add(
                       ChatListMessageSent(
@@ -191,7 +209,7 @@ class _ChatListItem extends StatelessWidget {
     final hasUnread = conversation.unreadCount > 0;
 
     return ListTile(
-      leading: _buildAvatar(),
+      leading: _ChatListItemAvatar(conversation: conversation),
       title: Text(
         conversation.displayName,
         style: TextStyle(
@@ -245,7 +263,38 @@ class _ChatListItem extends StatelessWidget {
     );
   }
 
-  Widget _buildAvatar() {
+  String _formatTime(DateTime dateTime) {
+    final now = DateTime.now();
+    final difference = now.difference(dateTime);
+
+    if (difference.inDays == 0) {
+      // Today - show time
+      final hour = dateTime.hour.toString().padLeft(2, '0');
+      final minute = dateTime.minute.toString().padLeft(2, '0');
+      return '$hour:$minute';
+    } else if (difference.inDays == 1) {
+      return 'Вчера';
+    } else if (difference.inDays < 7) {
+      // This week - show day name
+      final days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+      return days[dateTime.weekday - 1];
+    } else {
+      // Older - show date
+      return '${dateTime.day}/${dateTime.month}';
+    }
+  }
+}
+
+/// Avatar widget for chat list item
+class _ChatListItemAvatar extends StatelessWidget {
+  final ConversationEntity conversation;
+
+  const _ChatListItemAvatar({
+    required this.conversation,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     if (conversation.isPrivate && conversation.peerName != null) {
       // Create a temporary user entity for avatar
       final user = UserEntity(
@@ -266,26 +315,5 @@ class _ChatListItem extends StatelessWidget {
         style: const TextStyle(color: Colors.white),
       ),
     );
-  }
-
-  String _formatTime(DateTime dateTime) {
-    final now = DateTime.now();
-    final difference = now.difference(dateTime);
-
-    if (difference.inDays == 0) {
-      // Today - show time
-      final hour = dateTime.hour.toString().padLeft(2, '0');
-      final minute = dateTime.minute.toString().padLeft(2, '0');
-      return '$hour:$minute';
-    } else if (difference.inDays == 1) {
-      return 'Вчера';
-    } else if (difference.inDays < 7) {
-      // This week - show day name
-      final days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-      return days[dateTime.weekday - 1];
-    } else {
-      // Older - show date
-      return '${dateTime.day}/${dateTime.month}';
-    }
   }
 }

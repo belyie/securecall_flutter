@@ -3,8 +3,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../presentation/blocs/chat/chat_bloc.dart';
 import '../../presentation/blocs/chat/chat_event.dart';
 import '../../presentation/blocs/chat/chat_state.dart';
-import '../../presentation/blocs/chat_list/chat_list_bloc.dart';
-import '../../presentation/blocs/chat_list/chat_list_event.dart';
 import '../../core/crypto/protocol.dart';
 
 class ChatMessage {

@@ -1,0 +1,39 @@
+import 'package:equatable/equatable.dart';
+
+/// Events for contacts BLoC
+abstract class ContactsEvent extends Equatable {
+  const ContactsEvent();
+
+  @override
+  List<Object?> get props => [];
+}
+
+/// Load contacts event
+class ContactsLoadRequested extends ContactsEvent {
+  const ContactsLoadRequested();
+}
+
+/// Add contact event
+class ContactAddRequested extends ContactsEvent {
+  final String userId;
+
+  const ContactAddRequested(this.userId);
+
+  @override
+  List<Object?> get props => [userId];
+}
+
+/// Remove contact event
+class ContactRemoveRequested extends ContactsEvent {
+  final String userId;
+
+  const ContactRemoveRequested(this.userId);
+
+  @override
+  List<Object?> get props => [userId];
+}
+
+/// Refresh contacts event
+class ContactsRefreshRequested extends ContactsEvent {
+  const ContactsRefreshRequested();
+}

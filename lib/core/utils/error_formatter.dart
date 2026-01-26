@@ -60,17 +60,40 @@ class ErrorFormatter {
       return 'Invalid username or password. Please check your credentials and try again.';
     }
     
+    // Handle DNS/server unreachable errors
+    if (lowerMessage.contains('server is unreachable') ||
+        lowerMessage.contains('domain cannot be found') ||
+        lowerMessage.contains('host lookup') ||
+        lowerMessage.contains('failed host lookup')) {
+      return 'Сервер недоступен. Проверьте:\n'
+          '• Доступность домена сервера\n'
+          '• Настройки DNS\n'
+          '• Работает ли сервер';
+    }
+    
+    // Handle server not responding
+    if (lowerMessage.contains('server is not responding') ||
+        lowerMessage.contains('not accepting connections')) {
+      return 'Сервер не отвечает. Проверьте:\n'
+          '• Запущен ли сервер\n'
+          '• Правильность порта\n'
+          '• Настройки firewall';
+    }
+    
     // Handle network errors
     if (lowerMessage.contains('connection') || 
         lowerMessage.contains('network') ||
-        lowerMessage.contains('timeout')) {
-      return 'Connection error. Please check your internet connection and try again.';
+        lowerMessage.contains('timeout') ||
+        lowerMessage.contains('no internet connection')) {
+      return 'Ошибка подключения. Проверьте интернет-соединение и попробуйте снова.';
     }
     
-    // Handle server errors
+    // Handle server errors (500, 502, 503)
     if (lowerMessage.contains('server error') ||
-        lowerMessage.contains('internal server')) {
-      return 'Server error. Please try again later.';
+        lowerMessage.contains('internal server') ||
+        lowerMessage.contains('bad gateway') ||
+        lowerMessage.contains('service unavailable')) {
+      return 'Ошибка сервера. Что-то пошло не так. Попробуйте повторить позже.';
     }
     
     // Return original message if no specific formatting needed
@@ -126,16 +149,33 @@ class ErrorFormatter {
   /// Check if error is a network error
   static bool isNetworkError(String message) {
     final lowerMessage = message.toLowerCase();
-    return lowerMessage.contains('connection') ||
+    return (lowerMessage.contains('connection') ||
            lowerMessage.contains('network') ||
            lowerMessage.contains('timeout') ||
-           lowerMessage.contains('unreachable');
+           lowerMessage.contains('no internet connection')) &&
+           !isServerError(message);
+  }
+  
+  /// Check if error is a server error
+  static bool isServerError(String message) {
+    final lowerMessage = message.toLowerCase();
+    return lowerMessage.contains('server') ||
+           lowerMessage.contains('unreachable') ||
+           lowerMessage.contains('domain cannot be found') ||
+           lowerMessage.contains('host lookup') ||
+           lowerMessage.contains('not responding') ||
+           lowerMessage.contains('bad gateway') ||
+           lowerMessage.contains('service unavailable') ||
+           lowerMessage.contains('internal server');
   }
   
   /// Get error type for styling
   static ErrorType getErrorType(String message) {
     if (isValidationError(message)) {
       return ErrorType.validation;
+    }
+    if (isServerError(message)) {
+      return ErrorType.server;
     }
     if (isNetworkError(message)) {
       return ErrorType.network;
@@ -148,5 +188,6 @@ class ErrorFormatter {
 enum ErrorType {
   validation,
   network,
+  server,
   general,
 }

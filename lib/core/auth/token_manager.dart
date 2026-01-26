@@ -6,6 +6,9 @@ import 'package:securecall_flutter/data/datasources/remote/auth_remote_datasourc
 /// Callback for when user needs to be logged out
 typedef OnForceLogout = void Function(String reason);
 
+/// Callback for when token is updated (to sync with DioClient)
+typedef OnTokenUpdated = void Function(String token);
+
 /// Centralized token manager for handling auth tokens
 class TokenManager {
   final SecureStorageService _secureStorage;
@@ -17,6 +20,7 @@ class TokenManager {
   final List<Completer<String?>> _refreshQueue = [];
   
   OnForceLogout? onForceLogout;
+  OnTokenUpdated? onTokenUpdated;
   
   TokenManager({
     required SecureStorageService secureStorage,
@@ -47,6 +51,9 @@ class TokenManager {
     
     await _secureStorage.saveToken(accessToken);
     await _secureStorage.saveRefreshToken(refreshToken);
+    
+    // Notify DioClient about token update
+    onTokenUpdated?.call(accessToken);
     
     AppLogger.debug('Tokens saved');
   }
@@ -101,6 +108,9 @@ class TokenManager {
       
       await _secureStorage.saveToken(result.token);
       await _secureStorage.saveRefreshToken(result.refreshToken);
+      
+      // Notify DioClient about token update
+      onTokenUpdated?.call(result.token);
       
       AppLogger.debug('Token refreshed successfully');
       

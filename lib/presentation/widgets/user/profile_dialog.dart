@@ -147,7 +147,7 @@ class _ProfileInfo extends StatelessWidget {
           ),
           if (user.photoUrl != null && user.photoUrl!.isNotEmpty) ...[
             const SizedBox(height: 12),
-            _InfoRow(
+            const _InfoRow(
               icon: Icons.image_outlined,
               label: 'Фото профиля',
               value: 'Загружено',

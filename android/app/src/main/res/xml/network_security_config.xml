@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+
+    <!-- Разрешаем соединения с нашим сервером -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">thereisresume.mooo.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </domain-config>
+
+    <debug-overrides>
+        <!-- Разрешаем все домены в debug режиме -->
+        <trust-anchors>
+            <!-- Доверяем всем сертификатам в debug режиме -->
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+    
+    <!-- Базовые настройки безопасности -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
