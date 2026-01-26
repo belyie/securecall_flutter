@@ -1,43 +1,113 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../../core/di/injection_container.dart' as di;
 import '../../../features/call/call_screen.dart';
-import '../../../features/call/webrtc_service.dart' as webrtc;
 import '../../blocs/call/call_bloc.dart';
 import '../../blocs/call/call_event.dart';
-import '../../blocs/call/call_state.dart' as bloc;
+import '../../blocs/call/call_state.dart';
 import 'incoming_call_dialog.dart';
 
 /// Handles call state changes and navigation
 /// Separated for better code organization and testability
 class HomeScreenCallHandler {
-  static void handleCallState(BuildContext context, bloc.CallState state) {
-    // Cache bloc instance for reuse
+  // Track if we already navigated to call screen to prevent duplicates
+  static bool _isNavigatingToCall = false;
+  static bool _isShowingIncomingDialog = false;
+  static bool _isShowingPermissionDialog = false;
+
+  static void handleCallState(BuildContext context, CallState state) {
     final callBloc = context.read<CallBloc>();
     
-    if (state.status == bloc.CallStateStatus.ringing && state.isIncoming) {
-      _showIncomingCallDialog(context, state, callBloc);
-    } else if (state.status == bloc.CallStateStatus.connecting ||
-        state.status == bloc.CallStateStatus.connected) {
-      if (state.peerId != null && state.peerName != null) {
-        _navigateToCallScreen(
-          context,
-          callBloc: callBloc,
-          peerId: state.peerId!,
-          peerName: state.peerName!,
-          isVideo: state.isVideo,
-          isIncoming: state.isIncoming,
-        );
-      }
+    // Reset navigation flags when call ends or goes idle
+    if (state.status == CallStateStatus.idle ||
+        state.status == CallStateStatus.ended) {
+      _isNavigatingToCall = false;
+      _isShowingIncomingDialog = false;
+      _isShowingPermissionDialog = false;
+      return;
     }
+    
+    if (state.status == CallStateStatus.ringing && state.isIncoming) {
+      // Incoming call - show dialog
+      if (!_isShowingIncomingDialog) {
+        _isShowingIncomingDialog = true;
+        _showIncomingCallDialog(context, state, callBloc);
+      }
+    } else if (state.status == CallStateStatus.ringing && !state.isIncoming) {
+      // Outgoing call - navigate to call screen immediately
+      if (!_isNavigatingToCall && state.peerId != null && state.peerName != null) {
+        _isNavigatingToCall = true;
+        _navigateToCallScreen(context, state);
+      }
+    } else if (state.status == CallStateStatus.connecting ||
+        state.status == CallStateStatus.connected) {
+      // For incoming calls that were accepted - navigate after dialog was closed
+      if (!_isNavigatingToCall && state.peerId != null && state.peerName != null) {
+        _isNavigatingToCall = true;
+        _navigateToCallScreen(context, state);
+      }
+    } else if (state.status == CallStateStatus.permissionDenied) {
+      if (!_isShowingPermissionDialog) {
+        _isShowingPermissionDialog = true;
+        _showPermissionDeniedDialog(context, state, callBloc);
+      }
+    } else if (state.status == CallStateStatus.error) {
+      _showErrorSnackBar(context, state.errorMessage ?? 'Ошибка звонка');
+    }
+  }
+
+  static void _showErrorSnackBar(BuildContext context, String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Colors.red,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  static void _showPermissionDeniedDialog(
+    BuildContext context,
+    CallState state,
+    CallBloc callBloc,
+  ) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Разрешения не предоставлены'),
+        content: Text(state.errorMessage ?? 'Для звонка необходимы разрешения'),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              _isShowingPermissionDialog = false;
+              callBloc.add(const CallResetRequested());
+            },
+            child: const Text('Закрыть'),
+          ),
+          if (state.permissionPermanentlyDenied)
+            TextButton(
+              onPressed: () async {
+                Navigator.of(dialogContext).pop();
+                _isShowingPermissionDialog = false;
+                await callBloc.openAppSettings();
+                callBloc.add(const CallResetRequested());
+              },
+              child: const Text('Открыть настройки'),
+            ),
+        ],
+      ),
+    );
   }
 
   static void _showIncomingCallDialog(
     BuildContext context,
-    bloc.CallState state,
+    CallState state,
     CallBloc callBloc,
   ) {
-    if (state.peerId == null || state.peerName == null) return;
+    if (state.peerId == null || state.peerName == null) {
+      _isShowingIncomingDialog = false;
+      return;
+    }
 
     showDialog(
       context: context,
@@ -48,35 +118,25 @@ class HomeScreenCallHandler {
         isVideo: state.isVideo,
         onAccept: () {
           Navigator.of(dialogContext).pop();
+          _isShowingIncomingDialog = false;
           callBloc.add(CallAcceptRequested(isVideo: state.isVideo));
         },
         onReject: () {
           Navigator.of(dialogContext).pop();
+          _isShowingIncomingDialog = false;
           callBloc.add(const CallRejectRequested());
         },
       ),
     );
   }
 
-  static void _navigateToCallScreen(
-    BuildContext context, {
-    required CallBloc callBloc,
-    required String peerId,
-    required String peerName,
-    required bool isVideo,
-    required bool isIncoming,
-  }) {
-    final webrtcService = di.sl<webrtc.WebRTCService>();
+  static void _navigateToCallScreen(BuildContext context, CallState state) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => BlocProvider.value(
-          value: callBloc,
-          child: CallScreen(
-            webrtcService: webrtcService,
-            peerName: peerName,
-            isVideo: isVideo,
-            isIncoming: isIncoming,
-          ),
+        builder: (_) => CallScreen(
+          peerName: state.peerName!,
+          isVideo: state.isVideo,
+          isIncoming: state.isIncoming,
         ),
       ),
     );

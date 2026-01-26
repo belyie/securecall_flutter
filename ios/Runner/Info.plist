@@ -45,5 +45,10 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<!-- Разрешения для WebRTC звонков -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>SecureCall требуется доступ к микрофону для совершения аудио и видео звонков</string>
+	<key>NSCameraUsageDescription</key>
+	<string>SecureCall требуется доступ к камере для совершения видео звонков</string>
 </dict>
 </plist>

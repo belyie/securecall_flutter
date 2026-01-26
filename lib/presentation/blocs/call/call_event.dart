@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import '../../../features/call/call_manager.dart' as call_manager;
 
 /// Events for Call BLoC
 abstract class CallEvent extends Equatable {
@@ -44,57 +45,17 @@ class CallEndRequested extends CallEvent {
   const CallEndRequested();
 }
 
-/// Incoming call received
-class CallIncomingReceived extends CallEvent {
-  final String callerId;
-  final String? callerName;
-  final bool isVideo;
+/// Reset call state to idle
+class CallResetRequested extends CallEvent {
+  const CallResetRequested();
+}
 
-  const CallIncomingReceived({
-    required this.callerId,
-    this.callerName,
-    required this.isVideo,
-  });
+/// Internal event: CallManager state updated
+class CallStateUpdated extends CallEvent {
+  final call_manager.CallState managerState;
+
+  const CallStateUpdated(this.managerState);
 
   @override
-  List<Object?> get props => [callerId, callerName, isVideo];
-}
-
-/// Call state changed (connecting)
-class CallStateChanged extends CallEvent {
-  final String? peerId;
-  final bool isIncoming;
-
-  const CallStateChanged({
-    this.peerId,
-    this.isIncoming = false,
-  });
-
-  @override
-  List<Object?> get props => [peerId, isIncoming];
-}
-
-/// WebRTC call connected
-class CallConnected extends CallEvent {
-  const CallConnected();
-}
-
-/// WebRTC call ended
-class CallEnded extends CallEvent {
-  const CallEnded();
-}
-
-/// WebRTC call idle
-class CallIdle extends CallEvent {
-  const CallIdle();
-}
-
-/// WebRTC call failed
-class CallFailed extends CallEvent {
-  final String reason;
-
-  const CallFailed({required this.reason});
-
-  @override
-  List<Object?> get props => [reason];
+  List<Object?> get props => [managerState];
 }

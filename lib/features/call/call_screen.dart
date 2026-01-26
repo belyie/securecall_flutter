@@ -1,17 +1,15 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
-import 'package:securecall_flutter/features/call/webrtc_service.dart';
+import 'call_manager.dart';
 
 class CallScreen extends StatefulWidget {
-  final WebRTCService webrtcService;
   final String peerName;
   final bool isVideo;
   final bool isIncoming;
 
   const CallScreen({
     super.key,
-    required this.webrtcService,
     required this.peerName,
     required this.isVideo,
     required this.isIncoming,
@@ -24,38 +22,42 @@ class CallScreen extends StatefulWidget {
 class _CallScreenState extends State<CallScreen> {
   final RTCVideoRenderer _localRenderer = RTCVideoRenderer();
   final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
+  final CallManager _callManager = CallManager.instance;
   
-  bool _isMuted = false;
-  bool _isCameraOff = false;
-  bool _isSpeakerOn = true;
-  bool _isEncrypted = false;
-  IceConnectionQuality _iceQuality = IceConnectionQuality.unknown;
-  Duration _callDuration = Duration.zero;
-  Timer? _durationTimer;
-  
-  StreamSubscription<CallState>? _callStateSubscription;
+  StreamSubscription<CallState>? _stateSubscription;
   StreamSubscription<MediaStream>? _localStreamSubscription;
   StreamSubscription<MediaStream>? _remoteStreamSubscription;
-  StreamSubscription<bool>? _encryptionSubscription;
-  StreamSubscription<IceConnectionQuality>? _iceQualitySubscription;
+  
+  bool _hasLocalStream = false;
+  bool _hasRemoteStream = false;
 
   @override
   void initState() {
     super.initState();
     _initRenderers();
     _subscribeToStreams();
+    // Enable speaker by default for calls
+    _callManager.setSpeaker(true);
   }
 
   Future<void> _initRenderers() async {
     await _localRenderer.initialize();
     await _remoteRenderer.initialize();
+    
+    // Set initial streams if already available
+    if (_callManager.currentLocalStream != null) {
+      _localRenderer.srcObject = _callManager.currentLocalStream;
+      setState(() => _hasLocalStream = true);
+    }
+    if (_callManager.currentRemoteStream != null) {
+      _remoteRenderer.srcObject = _callManager.currentRemoteStream;
+      setState(() => _hasRemoteStream = true);
+    }
   }
 
   void _subscribeToStreams() {
-    _callStateSubscription = widget.webrtcService.callState.listen((state) {
-      if (state == CallState.connected) {
-        _startDurationTimer();
-      } else if (state == CallState.ended || state == CallState.failed) {
+    _stateSubscription = _callManager.stateStream.listen((state) {
+      if (state.status == CallStatus.ended || state.status == CallStatus.failed) {
         if (mounted) {
           Navigator.of(context).pop();
         }
@@ -65,40 +67,22 @@ class _CallScreenState extends State<CallScreen> {
       }
     });
 
-    _localStreamSubscription = widget.webrtcService.localStream.listen((stream) {
-      setState(() {
-        _localRenderer.srcObject = stream;
-      });
-    });
-
-    _remoteStreamSubscription = widget.webrtcService.remoteStream.listen((stream) {
-      setState(() {
-        _remoteRenderer.srcObject = stream;
-      });
-    });
-
-    _encryptionSubscription = widget.webrtcService.encryptionStatus.listen((encrypted) {
+    _localStreamSubscription = _callManager.localStream.listen((stream) {
       if (mounted) {
         setState(() {
-          _isEncrypted = encrypted;
+          _localRenderer.srcObject = stream;
+          _hasLocalStream = true;
         });
       }
     });
 
-    _iceQualitySubscription = widget.webrtcService.iceQuality.listen((quality) {
+    _remoteStreamSubscription = _callManager.remoteStream.listen((stream) {
       if (mounted) {
         setState(() {
-          _iceQuality = quality;
+          _remoteRenderer.srcObject = stream;
+          _hasRemoteStream = true;
         });
       }
-    });
-  }
-
-  void _startDurationTimer() {
-    _durationTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      setState(() {
-        _callDuration += const Duration(seconds: 1);
-      });
     });
   }
 
@@ -114,14 +98,52 @@ class _CallScreenState extends State<CallScreen> {
     return '$minutes:$seconds';
   }
 
+  /// Handle back button press - show confirmation dialog
+  Future<bool> _onWillPop() async {
+    final state = _callManager.state;
+    
+    // If call is already ended or idle, allow navigation
+    if (state.status == CallStatus.idle || 
+        state.status == CallStatus.ended ||
+        state.status == CallStatus.failed) {
+      return true;
+    }
+    
+    // Show confirmation dialog
+    final shouldEnd = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Завершить звонок?'),
+        content: const Text('Вы уверены, что хотите завершить текущий звонок?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Отмена'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.red,
+            ),
+            child: const Text('Завершить'),
+          ),
+        ],
+      ),
+    );
+    
+    if (shouldEnd == true) {
+      await _callManager.endCall();
+      return true;
+    }
+    
+    return false;
+  }
+
   @override
   void dispose() {
-    _durationTimer?.cancel();
-    _callStateSubscription?.cancel();
+    _stateSubscription?.cancel();
     _localStreamSubscription?.cancel();
     _remoteStreamSubscription?.cancel();
-    _encryptionSubscription?.cancel();
-    _iceQualitySubscription?.cancel();
     _localRenderer.dispose();
     _remoteRenderer.dispose();
     super.dispose();
@@ -129,155 +151,257 @@ class _CallScreenState extends State<CallScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final state = widget.webrtcService.state;
+    final state = _callManager.state;
+    final isVideoCall = widget.isVideo || state.isVideo;
+    final showRemoteVideo = isVideoCall && _hasRemoteStream && state.status == CallStatus.connected;
+    final showLocalVideo = isVideoCall && _hasLocalStream && !state.isCameraOff;
     
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          // Remote video (full screen)
-          if (widget.isVideo && state == CallState.connected)
-            RTCVideoView(
-              _remoteRenderer,
-              objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-            )
-          else
-            _AudioCallBackground(peerName: widget.peerName),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        final shouldPop = await _onWillPop();
+        if (shouldPop && mounted) {
+          Navigator.of(context).pop();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
+          children: [
+            // Background - remote video or gradient
+            if (showRemoteVideo)
+              Positioned.fill(
+                child: RTCVideoView(
+                  _remoteRenderer,
+                  objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                ),
+              )
+            else
+              Positioned.fill(
+                child: _CallBackground(
+                  peerName: widget.peerName,
+                  isVideo: isVideoCall,
+                ),
+              ),
 
-          // Local video (picture-in-picture)
-          if (widget.isVideo && state == CallState.connected)
-            Positioned(
-              top: 60,
-              right: 16,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: SizedBox(
-                  width: 120,
-                  height: 160,
-                  child: RTCVideoView(
-                    _localRenderer,
-                    mirror: true,
-                    objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+            // Local video (picture-in-picture) - show whenever we have local stream for video calls
+            if (showLocalVideo)
+              Positioned(
+                top: MediaQuery.of(context).padding.top + 16,
+                right: 16,
+                child: GestureDetector(
+                  onTap: () {
+                    // Could add tap to switch cameras or expand
+                  },
+                  child: Container(
+                    width: 100,
+                    height: 140,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.3),
+                        width: 2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.3),
+                          blurRadius: 8,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: RTCVideoView(
+                        _localRenderer,
+                        mirror: true,
+                        objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
 
-          // Call info overlay
-          SafeArea(
-            child: Column(
-              children: [
-                const SizedBox(height: 20),
-                // Encryption indicator
-                _EncryptionIndicator(
-                  isEncrypted: _isEncrypted,
-                  iceQuality: _iceQuality,
-                  state: state,
+            // Main content overlay - centered
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Column(
+                  children: [
+                    const Spacer(flex: 1),
+                    
+                    // Call info - centered vertically
+                    _CallInfo(
+                      peerName: widget.peerName,
+                      statusText: _getStatusText(state),
+                      state: state,
+                    ),
+                    
+                    const Spacer(flex: 2),
+                    
+                    // Controls at bottom
+                    _buildControls(state),
+                    
+                    const SizedBox(height: 48),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                // Peer name
-                Text(
-                  widget.peerName,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                // Call status
-                Text(
-                  _getStatusText(state),
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.7),
-                    fontSize: 16,
-                  ),
-                ),
-                const Spacer(),
-                // Controls
-                if (state == CallState.ringing && widget.isIncoming)
-                  _IncomingCallControls(
-                    webrtcService: widget.webrtcService,
-                    isVideo: widget.isVideo,
-                  )
-                else if (state == CallState.connected || state == CallState.connecting)
-                  _ActiveCallControls(
-                    webrtcService: widget.webrtcService,
-                    isVideo: widget.isVideo,
-                    isMuted: _isMuted,
-                    isCameraOff: _isCameraOff,
-                    isSpeakerOn: _isSpeakerOn,
-                    onMuteToggle: () {
-                      widget.webrtcService.toggleMute();
-                      setState(() {
-                        _isMuted = !_isMuted;
-                      });
-                    },
-                    onCameraToggle: () {
-                      widget.webrtcService.toggleCamera();
-                      setState(() {
-                        _isCameraOff = !_isCameraOff;
-                      });
-                    },
-                    onSpeakerToggle: () {
-                      setState(() {
-                        _isSpeakerOn = !_isSpeakerOn;
-                      });
-                    },
-                  )
-                else if (state == CallState.ringing && !widget.isIncoming)
-                  _OutgoingCallControls(webrtcService: widget.webrtcService),
-                const SizedBox(height: 40),
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
+  Widget _buildControls(CallState state) {
+    if (state.status == CallStatus.ringing && widget.isIncoming) {
+      return _IncomingCallControls(
+        callManager: _callManager,
+        isVideo: widget.isVideo,
+      );
+    } else if (state.status == CallStatus.connected || 
+               state.status == CallStatus.connecting ||
+               state.status == CallStatus.ringing) {
+      return _ActiveCallControls(
+        callManager: _callManager,
+        state: state,
+        isOutgoingRinging: state.status == CallStatus.ringing && !widget.isIncoming,
+      );
+    }
+    return const SizedBox.shrink();
+  }
+
   String _getStatusText(CallState state) {
-    switch (state) {
-      case CallState.ringing:
+    switch (state.status) {
+      case CallStatus.ringing:
         return widget.isIncoming ? 'Входящий звонок...' : 'Вызов...';
-      case CallState.connecting:
+      case CallStatus.connecting:
+      case CallStatus.requestingPermissions:
         return 'Подключение...';
-      case CallState.connected:
-        return _formatDuration(_callDuration);
-      case CallState.ended:
+      case CallStatus.connected:
+        return _formatDuration(state.callDuration);
+      case CallStatus.ended:
         return 'Звонок завершён';
-      case CallState.failed:
-        return 'Ошибка соединения';
-      case CallState.idle:
+      case CallStatus.failed:
+        return state.errorMessage ?? 'Ошибка соединения';
+      case CallStatus.permissionDenied:
+        return 'Нет разрешений';
+      case CallStatus.idle:
         return '';
     }
   }
 }
 
-/// Encryption status indicator widget
-class _EncryptionIndicator extends StatelessWidget {
-  final bool isEncrypted;
-  final IceConnectionQuality iceQuality;
+/// Call info widget - displays peer name and status centered
+class _CallInfo extends StatelessWidget {
+  final String peerName;
+  final String statusText;
   final CallState state;
 
-  const _EncryptionIndicator({
-    required this.isEncrypted,
-    required this.iceQuality,
+  const _CallInfo({
+    required this.peerName,
+    required this.statusText,
     required this.state,
   });
 
   @override
   Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Avatar
+        CircleAvatar(
+          radius: 50,
+          backgroundColor: Colors.white.withValues(alpha: 0.2),
+          child: Text(
+            peerName.isNotEmpty ? peerName[0].toUpperCase() : '?',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 40,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+        
+        // Peer name
+        Text(
+          peerName,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 28,
+            fontWeight: FontWeight.bold,
+          ),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 8),
+        
+        // Call status
+        Text(
+          statusText,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.7),
+            fontSize: 16,
+          ),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 16),
+        
+        // Encryption indicator
+        _EncryptionIndicator(state: state),
+      ],
+    );
+  }
+}
+
+/// Background for call screen
+class _CallBackground extends StatelessWidget {
+  final String peerName;
+  final bool isVideo;
+
+  const _CallBackground({
+    required this.peerName,
+    required this.isVideo,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Theme.of(context).colorScheme.primary.withValues(alpha: 0.8),
+            Theme.of(context).colorScheme.primary.withValues(alpha: 0.4),
+            Colors.black87,
+          ],
+          stops: const [0.0, 0.5, 1.0],
+        ),
+      ),
+    );
+  }
+}
+
+/// Encryption status indicator widget
+class _EncryptionIndicator extends StatelessWidget {
+  final CallState state;
+
+  const _EncryptionIndicator({required this.state});
+
+  @override
+  Widget build(BuildContext context) {
     // Don't show during ringing/idle states
-    if (state == CallState.ringing || state == CallState.idle) {
+    if (state.status == CallStatus.ringing || state.status == CallStatus.idle) {
       return const SizedBox.shrink();
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       decoration: BoxDecoration(
         color: _getBackgroundColor(),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -287,7 +411,7 @@ class _EncryptionIndicator extends StatelessWidget {
             color: Colors.white,
             size: 16,
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: 8),
           Text(
             _getStatusText(),
             style: const TextStyle(
@@ -302,215 +426,154 @@ class _EncryptionIndicator extends StatelessWidget {
   }
 
   Color _getBackgroundColor() {
-    if (state == CallState.failed) {
+    if (state.status == CallStatus.failed) {
       return Colors.red.withValues(alpha: 0.8);
     }
-    if (isEncrypted) {
+    if (state.isEncrypted) {
       return Colors.green.withValues(alpha: 0.8);
     }
-    if (state == CallState.connecting) {
+    if (state.status == CallStatus.connecting) {
       return Colors.orange.withValues(alpha: 0.8);
     }
     return Colors.grey.withValues(alpha: 0.8);
   }
 
   IconData _getIcon() {
-    if (state == CallState.failed) {
+    if (state.status == CallStatus.failed) {
       return Icons.error_outline;
     }
-    if (isEncrypted) {
+    if (state.isEncrypted) {
       return Icons.lock;
     }
-    if (state == CallState.connecting) {
+    if (state.status == CallStatus.connecting) {
       return Icons.sync;
     }
     return Icons.lock_open;
   }
 
   String _getStatusText() {
-    if (state == CallState.failed) {
-      return 'Соединение не удалось';
+    if (state.status == CallStatus.failed) {
+      return 'Ошибка соединения';
     }
-    if (isEncrypted) {
-      return 'Зашифровано (DTLS-SRTP)';
+    if (state.isEncrypted) {
+      return 'Зашифровано';
     }
-    if (state == CallState.connecting) {
-      return 'Установка защищённого соединения...';
+    if (state.status == CallStatus.connecting) {
+      return 'Подключение...';
     }
-    return 'Ожидание шифрования';
-  }
-}
-
-class _AudioCallBackground extends StatelessWidget {
-  final String peerName;
-
-  const _AudioCallBackground({required this.peerName});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Theme.of(context).colorScheme.primary.withValues(alpha: 0.8),
-            Colors.black,
-          ],
-        ),
-      ),
-      child: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            CircleAvatar(
-              radius: 60,
-              backgroundColor: Colors.white.withValues(alpha: 0.2),
-              child: Text(
-                peerName[0].toUpperCase(),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 48,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+    return 'Ожидание';
   }
 }
 
 class _IncomingCallControls extends StatelessWidget {
-  final WebRTCService webrtcService;
+  final CallManager callManager;
   final bool isVideo;
 
   const _IncomingCallControls({
-    required this.webrtcService,
+    required this.callManager,
     required this.isVideo,
   });
 
   @override
   Widget build(BuildContext context) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
         _ControlButton(
           icon: Icons.call_end,
           color: Colors.red,
-          onPressed: () {
-            webrtcService.rejectCall();
-          },
+          onPressed: () => callManager.rejectCall(),
           label: 'Отклонить',
+          large: true,
         ),
+        const SizedBox(width: 60),
         _ControlButton(
           icon: Icons.call,
           color: Colors.green,
-          onPressed: () {
-            webrtcService.acceptCall(isVideo);
-          },
+          onPressed: () => callManager.acceptCall(isVideo: isVideo),
           label: 'Ответить',
+          large: true,
         ),
       ],
     );
   }
 }
 
-class _OutgoingCallControls extends StatelessWidget {
-  final WebRTCService webrtcService;
-
-  const _OutgoingCallControls({required this.webrtcService});
-
-  @override
-  Widget build(BuildContext context) {
-    return _ControlButton(
-      icon: Icons.call_end,
-      color: Colors.red,
-      onPressed: () {
-        webrtcService.endCall();
-      },
-      label: 'Отмена',
-    );
-  }
-}
-
 class _ActiveCallControls extends StatelessWidget {
-  final WebRTCService webrtcService;
-  final bool isVideo;
-  final bool isMuted;
-  final bool isCameraOff;
-  final bool isSpeakerOn;
-  final VoidCallback onMuteToggle;
-  final VoidCallback onCameraToggle;
-  final VoidCallback onSpeakerToggle;
+  final CallManager callManager;
+  final CallState state;
+  final bool isOutgoingRinging;
 
   const _ActiveCallControls({
-    required this.webrtcService,
-    required this.isVideo,
-    required this.isMuted,
-    required this.isCameraOff,
-    required this.isSpeakerOn,
-    required this.onMuteToggle,
-    required this.onCameraToggle,
-    required this.onSpeakerToggle,
+    required this.callManager,
+    required this.state,
+    this.isOutgoingRinging = false,
   });
 
   @override
   Widget build(BuildContext context) {
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: [
-            _ControlButton(
-              icon: isMuted ? Icons.mic_off : Icons.mic,
-              color: isMuted ? Colors.red : Colors.white.withValues(alpha: 0.3),
-              onPressed: onMuteToggle,
-              label: isMuted ? 'Вкл. микр.' : 'Выкл. микр.',
-            ),
-            if (isVideo)
-              _ControlButton(
-                icon: isCameraOff ? Icons.videocam_off : Icons.videocam,
-                color: isCameraOff ? Colors.red : Colors.white.withValues(alpha: 0.3),
-                onPressed: onCameraToggle,
-                label: isCameraOff ? 'Вкл. камеру' : 'Выкл. камеру',
-              ),
-            _ControlButton(
-              icon: isSpeakerOn ? Icons.volume_up : Icons.volume_off,
-              color: Colors.white.withValues(alpha: 0.3),
-              onPressed: onSpeakerToggle,
-              label: isSpeakerOn ? 'Динамик' : 'Наушник',
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
+        // Top row of controls
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            if (isVideo)
-              Padding(
-                padding: const EdgeInsets.only(right: 20),
-                child: _ControlButton(
-                  icon: Icons.flip_camera_ios,
-                  color: Colors.white.withValues(alpha: 0.3),
-                  onPressed: () {
-                    webrtcService.switchCamera();
-                  },
-                  label: 'Камера',
-                  small: true,
-                ),
-              ),
+            // Mute button
             _ControlButton(
-              icon: Icons.call_end,
-              color: Colors.red,
-              onPressed: () {
-                webrtcService.endCall();
-              },
-              label: 'Завершить',
-              large: true,
+              icon: state.isMuted ? Icons.mic_off : Icons.mic,
+              color: state.isMuted 
+                  ? Colors.red 
+                  : Colors.white.withValues(alpha: 0.2),
+              onPressed: () => callManager.toggleMute(),
+              label: state.isMuted ? 'Вкл. микр.' : 'Микрофон',
             ),
+            const SizedBox(width: 24),
+            
+            // Speaker button
+            _ControlButton(
+              icon: state.isSpeakerOn ? Icons.volume_up : Icons.hearing,
+              color: Colors.white.withValues(alpha: 0.2),
+              onPressed: () => callManager.toggleSpeaker(),
+              label: state.isSpeakerOn ? 'Динамик' : 'Наушник',
+            ),
+            
+            // Camera button (only for video calls)
+            if (state.isVideo) ...[
+              const SizedBox(width: 24),
+              _ControlButton(
+                icon: state.isCameraOff ? Icons.videocam_off : Icons.videocam,
+                color: state.isCameraOff 
+                    ? Colors.red 
+                    : Colors.white.withValues(alpha: 0.2),
+                onPressed: () => callManager.toggleCamera(),
+                label: state.isCameraOff ? 'Вкл. камеру' : 'Камера',
+              ),
+            ],
+            
+            // Switch camera button (only for video calls when camera is on)
+            if (state.isVideo && !state.isCameraOff) ...[
+              const SizedBox(width: 24),
+              _ControlButton(
+                icon: Icons.flip_camera_ios,
+                color: Colors.white.withValues(alpha: 0.2),
+                onPressed: () => callManager.switchCamera(),
+                label: 'Развернуть',
+                small: true,
+              ),
+            ],
           ],
+        ),
+        
+        const SizedBox(height: 32),
+        
+        // End call button
+        _ControlButton(
+          icon: Icons.call_end,
+          color: Colors.red,
+          onPressed: () => callManager.endCall(),
+          label: isOutgoingRinging ? 'Отмена' : 'Завершить',
+          large: true,
         ),
       ],
     );
@@ -536,24 +599,27 @@ class _ControlButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = large ? 70.0 : (small ? 50.0 : 60.0);
-    final iconSize = large ? 32.0 : (small ? 20.0 : 24.0);
+    final size = large ? 64.0 : (small ? 48.0 : 56.0);
+    final iconSize = large ? 28.0 : (small ? 20.0 : 24.0);
 
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        GestureDetector(
-          onTap: onPressed,
-          child: Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              color: color,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              icon,
-              color: Colors.white,
-              size: iconSize,
+        Material(
+          color: color,
+          shape: const CircleBorder(),
+          elevation: 4,
+          child: InkWell(
+            onTap: onPressed,
+            customBorder: const CircleBorder(),
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: Icon(
+                icon,
+                color: Colors.white,
+                size: iconSize,
+              ),
             ),
           ),
         ),
@@ -561,8 +627,9 @@ class _ControlButton extends StatelessWidget {
         Text(
           label,
           style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.7),
-            fontSize: 12,
+            color: Colors.white.withValues(alpha: 0.8),
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
           ),
         ),
       ],

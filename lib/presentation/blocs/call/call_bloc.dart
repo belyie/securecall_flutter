@@ -1,89 +1,33 @@
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../../core/network/signaling_client.dart';
-import '../../../core/auth/token_manager.dart';
+import '../../../features/call/call_manager.dart' as call_manager;
 import '../../../core/utils/logger.dart';
-import '../../../features/call/webrtc_service.dart' as webrtc;
 import 'call_event.dart';
 import 'call_state.dart';
 
-/// BLoC for managing call state
+/// BLoC for managing call UI state
+/// Listens to CallManager and transforms states for UI consumption
 class CallBloc extends Bloc<CallEvent, CallState> {
-  final webrtc.WebRTCService _webrtcService;
-  final SignalingClient _signaling;
-  final TokenManager _tokenManager;
-  StreamSubscription<SignalingMessage>? _signalingSubscription;
-  StreamSubscription<webrtc.CallState>? _webrtcStateSubscription;
+  final call_manager.CallManager _callManager;
+  StreamSubscription<call_manager.CallState>? _callManagerSubscription;
 
   CallBloc({
-    required webrtc.WebRTCService webrtcService,
-    required SignalingClient signaling,
-    required TokenManager tokenManager,
-  })  : _webrtcService = webrtcService,
-        _signaling = signaling,
-        _tokenManager = tokenManager,
+    call_manager.CallManager? callManager,
+  })  : _callManager = callManager ?? call_manager.CallManager.instance,
         super(const CallState.idle()) {
     on<CallStartRequested>(_onCallStartRequested);
     on<CallAcceptRequested>(_onCallAcceptRequested);
     on<CallRejectRequested>(_onCallRejectRequested);
     on<CallEndRequested>(_onCallEndRequested);
-    on<CallIncomingReceived>(_onCallIncomingReceived);
-    on<CallStateChanged>(_onCallStateChanged);
-    on<CallConnected>(_onCallConnected);
-    on<CallEnded>(_onCallEnded);
-    on<CallIdle>(_onCallIdle);
-    on<CallFailed>(_onCallFailed);
+    on<CallStateUpdated>(_onCallStateUpdated);
+    on<CallResetRequested>(_onCallResetRequested);
 
-    _initSignaling();
-    _initWebRTC();
+    _subscribeToCallManager();
   }
 
-  void _initSignaling() {
-    _signalingSubscription = _signaling.messages.listen((message) {
-      if (message.type == SignalingMessageType.callRequest) {
-        final payload = message.payload as Map<String, dynamic>?;
-        final callType = payload?['call_type'] as String? ?? 'video';
-        add(CallIncomingReceived(
-          callerId: message.from ?? 'Unknown',
-          callerName: message.from,
-          isVideo: callType == 'video',
-        ));
-      }
-    });
-  }
-
-  void _initWebRTC() {
-    // Set auth token
-    _tokenManager.getValidToken().then((token) {
-      if (token != null) {
-        _webrtcService.setAuthToken(token);
-      }
-    });
-
-    // Listen to WebRTC state changes and dispatch events
-    _webrtcStateSubscription = _webrtcService.callState.listen((webrtcState) {
-      if (state.peerId != null || webrtcState == webrtc.CallState.failed) {
-        switch (webrtcState) {
-          case webrtc.CallState.ringing:
-            // Already handled
-            break;
-          case webrtc.CallState.connecting:
-            add(CallStateChanged(peerId: state.peerId, isIncoming: state.isIncoming));
-            break;
-          case webrtc.CallState.connected:
-            add(const CallConnected());
-            break;
-          case webrtc.CallState.ended:
-            add(const CallEnded());
-            break;
-          case webrtc.CallState.failed:
-            add(const CallFailed(reason: 'Не удалось установить соединение'));
-            break;
-          case webrtc.CallState.idle:
-            add(const CallIdle());
-            break;
-        }
-      }
+  void _subscribeToCallManager() {
+    _callManagerSubscription = _callManager.stateStream.listen((managerState) {
+      add(CallStateUpdated(managerState));
     });
   }
 
@@ -91,107 +35,125 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     CallStartRequested event,
     Emitter<CallState> emit,
   ) async {
-    try {
-      emit(CallState.ringing(
-        peerId: event.peerId,
-        peerName: event.peerName,
-        isVideo: event.isVideo,
-        isIncoming: false,
-      ));
-
-      await _webrtcService.startCall(event.peerId, event.isVideo);
-    } catch (e) {
-      AppLogger.error('Failed to start call', e);
-      emit(CallState.error('Ошибка при инициации вызова: $e'));
-    }
+    AppLogger.info('CallBloc: Starting call to ${event.peerId}');
+    await _callManager.startCall(
+      peerId: event.peerId,
+      peerName: event.peerName,
+      isVideo: event.isVideo,
+    );
   }
 
   Future<void> _onCallAcceptRequested(
     CallAcceptRequested event,
     Emitter<CallState> emit,
   ) async {
-    try {
-      if (state.peerId == null) return;
-
-      emit(state.copyWith(status: CallStateStatus.connecting));
-
-      await _webrtcService.acceptCall(event.isVideo);
-    } catch (e) {
-      AppLogger.error('Failed to accept call', e);
-      emit(CallState.error('Ошибка при принятии вызова: $e'));
-    }
+    AppLogger.info('CallBloc: Accepting call');
+    await _callManager.acceptCall(isVideo: event.isVideo);
   }
 
   void _onCallRejectRequested(
     CallRejectRequested event,
     Emitter<CallState> emit,
   ) {
-    _webrtcService.rejectCall();
-    emit(const CallState.ended());
+    AppLogger.info('CallBloc: Rejecting call');
+    _callManager.rejectCall();
   }
 
   Future<void> _onCallEndRequested(
     CallEndRequested event,
     Emitter<CallState> emit,
   ) async {
-    await _webrtcService.endCall();
-    emit(const CallState.ended());
+    AppLogger.info('CallBloc: Ending call');
+    await _callManager.endCall();
   }
 
-  void _onCallIncomingReceived(
-    CallIncomingReceived event,
+  void _onCallResetRequested(
+    CallResetRequested event,
     Emitter<CallState> emit,
   ) {
-    emit(CallState.ringing(
-      peerId: event.callerId,
-      peerName: event.callerName ?? event.callerId,
-      isVideo: event.isVideo,
-      isIncoming: true,
-    ));
-  }
-
-  void _onCallStateChanged(
-    CallStateChanged event,
-    Emitter<CallState> emit,
-  ) {
-    if (state.peerId != null) {
-      emit(state.copyWith(status: CallStateStatus.connecting));
-    }
-  }
-
-  void _onCallConnected(
-    CallConnected event,
-    Emitter<CallState> emit,
-  ) {
-    emit(state.copyWith(status: CallStateStatus.connected));
-  }
-
-  void _onCallEnded(
-    CallEnded event,
-    Emitter<CallState> emit,
-  ) {
-    emit(const CallState.ended());
-  }
-
-  void _onCallIdle(
-    CallIdle event,
-    Emitter<CallState> emit,
-  ) {
+    AppLogger.info('CallBloc: Resetting to idle');
+    _callManager.resetToIdle();
     emit(const CallState.idle());
   }
 
-  void _onCallFailed(
-    CallFailed event,
+  void _onCallStateUpdated(
+    CallStateUpdated event,
     Emitter<CallState> emit,
   ) {
-    AppLogger.error('Call failed: ${event.reason}');
-    emit(CallState.error(event.reason));
+    final managerState = event.managerState;
+    
+    // Transform CallManager state to CallBloc state
+    final newState = _mapManagerStateToUiState(managerState);
+    emit(newState);
   }
+
+  CallState _mapManagerStateToUiState(call_manager.CallState managerState) {
+    switch (managerState.status) {
+      case call_manager.CallStatus.idle:
+        return const CallState.idle();
+        
+      case call_manager.CallStatus.requestingPermissions:
+        return CallState(
+          status: CallStateStatus.connecting,
+          peerId: managerState.peerId,
+          peerName: managerState.peerName,
+          isVideo: managerState.isVideo,
+          isIncoming: managerState.isIncoming,
+        );
+        
+      case call_manager.CallStatus.ringing:
+        return CallState.ringing(
+          peerId: managerState.peerId ?? '',
+          peerName: managerState.peerName ?? '',
+          isVideo: managerState.isVideo,
+          isIncoming: managerState.isIncoming,
+        );
+        
+      case call_manager.CallStatus.connecting:
+        return CallState(
+          status: CallStateStatus.connecting,
+          peerId: managerState.peerId,
+          peerName: managerState.peerName,
+          isVideo: managerState.isVideo,
+          isIncoming: managerState.isIncoming,
+        );
+        
+      case call_manager.CallStatus.connected:
+        return CallState(
+          status: CallStateStatus.connected,
+          peerId: managerState.peerId,
+          peerName: managerState.peerName,
+          isVideo: managerState.isVideo,
+          isIncoming: managerState.isIncoming,
+        );
+        
+      case call_manager.CallStatus.ended:
+        return const CallState.ended();
+        
+      case call_manager.CallStatus.failed:
+        return CallState.error(
+          managerState.errorMessage ?? 'Ошибка соединения',
+        );
+        
+      case call_manager.CallStatus.permissionDenied:
+        return CallState.permissionDenied(
+          message: managerState.errorMessage ?? 'Разрешение не предоставлено',
+          permanentlyDenied: managerState.permissionPermanentlyDenied,
+        );
+    }
+  }
+
+  /// Open app settings for permissions
+  Future<bool> openAppSettings() async {
+    return await _callManager.openAppSettings();
+  }
+
+  /// Get CallManager for direct access (e.g., media controls, streams)
+  call_manager.CallManager get callManager => _callManager;
 
   @override
   Future<void> close() {
-    _signalingSubscription?.cancel();
-    _webrtcStateSubscription?.cancel();
+    _callManagerSubscription?.cancel();
     return super.close();
   }
 }

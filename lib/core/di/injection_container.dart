@@ -26,8 +26,9 @@ import '../../presentation/blocs/contacts/contacts_bloc.dart';
 import '../auth/token_manager.dart';
 import '../constants/app_constants.dart';
 import '../network/signaling_client.dart';
+import '../services/permission_service.dart';
 import '../utils/logger.dart';
-import '../../features/call/webrtc_service.dart';
+import '../../features/call/call_manager.dart';
 
 final sl = GetIt.instance;
 
@@ -90,9 +91,15 @@ void _initCore() {
     () => SignalingClient(serverUrl: AppConstants.signalingServerUrl),
   );
   
-  // WebRTC Service
-  sl.registerLazySingleton<WebRTCService>(
-    () => WebRTCService(sl<SignalingClient>()),
+  // Permission Service
+  sl.registerLazySingleton<PermissionService>(
+    () => PermissionService(),
+  );
+  
+  // CallManager singleton - initialize with dependencies
+  CallManager.instance.initialize(
+    signaling: sl<SignalingClient>(),
+    permissionService: sl<PermissionService>(),
   );
 }
 
@@ -194,12 +201,9 @@ void _initBlocs() {
     ),
   );
 
+  // CallBloc - uses CallManager singleton internally
   sl.registerFactory(
-    () => CallBloc(
-      webrtcService: sl(),
-      signaling: sl(),
-      tokenManager: sl(),
-    ),
+    () => CallBloc(),
   );
 
   // ChatBloc is created per-screen in UI, not here

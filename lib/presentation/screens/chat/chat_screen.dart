@@ -119,25 +119,21 @@ class _ChatScreenState extends State<ChatScreen> {
               IconButton(
                 icon: const Icon(Icons.videocam),
                 onPressed: () {
-                  callBloc.add(
-                    CallStartRequested(
-                      peerId: widget.peerId,
-                      peerName: widget.peerName,
-                      isVideo: true,
-                    ),
-                  );
+                  callBloc.add(CallStartRequested(
+                    peerId: widget.peerId,
+                    peerName: widget.peerName,
+                    isVideo: true,
+                  ));
                 },
               ),
               IconButton(
                 icon: const Icon(Icons.call),
                 onPressed: () {
-                  callBloc.add(
-                    CallStartRequested(
-                      peerId: widget.peerId,
-                      peerName: widget.peerName,
-                      isVideo: false,
-                    ),
-                  );
+                  callBloc.add(CallStartRequested(
+                    peerId: widget.peerId,
+                    peerName: widget.peerName,
+                    isVideo: false,
+                  ));
                 },
               ),
               IconButton(

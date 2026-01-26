@@ -1,6 +1,6 @@
 import 'package:equatable/equatable.dart';
 
-/// States for Call BLoC
+/// UI States for Call BLoC
 class CallState extends Equatable {
   final CallStateStatus status;
   final String? peerId;
@@ -8,6 +8,7 @@ class CallState extends Equatable {
   final bool isVideo;
   final bool isIncoming;
   final String? errorMessage;
+  final bool permissionPermanentlyDenied;
 
   const CallState({
     this.status = CallStateStatus.idle,
@@ -16,6 +17,7 @@ class CallState extends Equatable {
     this.isVideo = false,
     this.isIncoming = false,
     this.errorMessage,
+    this.permissionPermanentlyDenied = false,
   });
 
   const CallState.idle()
@@ -64,6 +66,15 @@ class CallState extends Equatable {
           errorMessage: message,
         );
 
+  const CallState.permissionDenied({
+    required String message,
+    required bool permanentlyDenied,
+  }) : this(
+          status: CallStateStatus.permissionDenied,
+          errorMessage: message,
+          permissionPermanentlyDenied: permanentlyDenied,
+        );
+
   CallState copyWith({
     CallStateStatus? status,
     String? peerId,
@@ -71,6 +82,7 @@ class CallState extends Equatable {
     bool? isVideo,
     bool? isIncoming,
     String? errorMessage,
+    bool? permissionPermanentlyDenied,
   }) {
     return CallState(
       status: status ?? this.status,
@@ -79,11 +91,20 @@ class CallState extends Equatable {
       isVideo: isVideo ?? this.isVideo,
       isIncoming: isIncoming ?? this.isIncoming,
       errorMessage: errorMessage ?? this.errorMessage,
+      permissionPermanentlyDenied: permissionPermanentlyDenied ?? this.permissionPermanentlyDenied,
     );
   }
 
   @override
-  List<Object?> get props => [status, peerId, peerName, isVideo, isIncoming, errorMessage];
+  List<Object?> get props => [
+        status,
+        peerId,
+        peerName,
+        isVideo,
+        isIncoming,
+        errorMessage,
+        permissionPermanentlyDenied,
+      ];
 }
 
 enum CallStateStatus {
@@ -93,4 +114,5 @@ enum CallStateStatus {
   connected,
   ended,
   error,
+  permissionDenied,
 }
