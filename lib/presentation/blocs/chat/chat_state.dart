@@ -1,5 +1,5 @@
 import 'package:equatable/equatable.dart';
-import '../../../features/chat/chat_screen.dart';
+import 'chat_message.dart';
 
 /// States for Chat BLoC
 class ChatState extends Equatable {

@@ -1,9 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/network/signaling_client.dart';
 import '../../../core/utils/logger.dart';
 import '../../../data/datasources/remote/message_remote_datasource.dart';
-import '../../../features/chat/chat_screen.dart';
+import 'chat_message.dart';
 import 'chat_event.dart';
 import 'chat_state.dart';
 
@@ -40,13 +41,30 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
   void _initSignaling() {
     _signalingSubscription = _signaling.messages.listen((message) {
       if (message.type == SignalingMessageType.chatMessage) {
+        final base64Content = (message.payload as Map<String, dynamic>?)?['content'] as String? ?? '';
+        final decodedContent = _decodeBase64Content(base64Content);
+        
         add(ChatMessageReceived(
           from: message.from ?? 'unknown',
-          content: (message.payload as Map<String, dynamic>?)?['content'] as String? ?? '',
+          content: decodedContent,
           timestamp: message.timestamp,
         ));
       }
     });
+  }
+
+  /// Decode base64-encoded content
+  String _decodeBase64Content(String base64Content) {
+    if (base64Content.isEmpty) {
+      return base64Content;
+    }
+    try {
+      return utf8.decode(base64Decode(base64Content));
+    } catch (e) {
+      // If decoding fails, return original content (might be plain text or invalid base64)
+      AppLogger.warning('Failed to decode base64 content, using as-is: $e');
+      return base64Content;
+    }
   }
 
   Future<void> _onMessagesLoadRequested(
@@ -119,7 +137,9 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
       }
 
       // Also send via signaling (WebSocket) for real-time delivery
-      _signaling.sendChatMessage(event.peerId, event.content);
+      // Encode content to base64 before sending via WebSocket
+      final base64Content = base64Encode(utf8.encode(event.content));
+      _signaling.sendChatMessage(event.peerId, base64Content);
 
       // Update message with server response if available
       if (savedMessage != null) {
@@ -128,13 +148,24 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
             ? DateTime.parse(savedMessage['created_at'] as String)
             : timestamp;
         
+        // Decode content from server response if it's base64
+        String savedContent = event.content; // Use original content by default
+        if (savedMessage['content'] is String) {
+          try {
+            savedContent = _decodeBase64Content(savedMessage['content'] as String);
+          } catch (e) {
+            // If decoding fails, use original content
+            AppLogger.warning('Failed to decode saved message content, using original: $e');
+          }
+        }
+        
         // Replace temp message with saved one
         final updatedMessages = state.messages.map((msg) {
           if (msg.id == tempMessage.id) {
             return ChatMessage(
               id: savedId,
               senderId: msg.senderId,
-              content: msg.content,
+              content: savedContent,
               timestamp: savedTimestamp,
               isMe: msg.isMe,
               isDelivered: true,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/network/signaling_client.dart';
 import '../../../core/utils/logger.dart';
@@ -32,18 +33,35 @@ class ChatListBloc extends Bloc<ChatListEvent, ChatListState> {
     _signalingSubscription = _signaling.messages.listen((message) {
       if (message.type == SignalingMessageType.chatMessage) {
         final from = message.from;
-        final content = (message.payload as Map<String, dynamic>?)?['content'] as String?;
+        final base64Content = (message.payload as Map<String, dynamic>?)?['content'] as String?;
         
-        if (from != null && content != null) {
+        if (from != null && base64Content != null) {
+          // Decode base64-encoded content
+          final decodedContent = _decodeBase64Content(base64Content);
+          
           add(ChatListMessageReceived(
             conversationId: from, // For now, use peer ID as conversation ID
             peerId: from,
-            message: content,
+            message: decodedContent,
             timestamp: DateTime.fromMillisecondsSinceEpoch(message.timestamp * 1000),
           ));
         }
       }
     });
+  }
+
+  /// Decode base64-encoded content
+  String _decodeBase64Content(String base64Content) {
+    if (base64Content.isEmpty) {
+      return base64Content;
+    }
+    try {
+      return utf8.decode(base64Decode(base64Content));
+    } catch (e) {
+      // If decoding fails, return original content (might be plain text or invalid base64)
+      AppLogger.warning('Failed to decode base64 content in ChatListBloc, using as-is: $e');
+      return base64Content;
+    }
   }
 
   Future<void> _onLoadRequested(

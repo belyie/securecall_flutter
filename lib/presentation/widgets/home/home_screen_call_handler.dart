@@ -12,13 +12,17 @@ import 'incoming_call_dialog.dart';
 /// Separated for better code organization and testability
 class HomeScreenCallHandler {
   static void handleCallState(BuildContext context, bloc.CallState state) {
+    // Cache bloc instance for reuse
+    final callBloc = context.read<CallBloc>();
+    
     if (state.status == bloc.CallStateStatus.ringing && state.isIncoming) {
-      _showIncomingCallDialog(context, state);
+      _showIncomingCallDialog(context, state, callBloc);
     } else if (state.status == bloc.CallStateStatus.connecting ||
         state.status == bloc.CallStateStatus.connected) {
       if (state.peerId != null && state.peerName != null) {
         _navigateToCallScreen(
           context,
+          callBloc: callBloc,
           peerId: state.peerId!,
           peerName: state.peerName!,
           isVideo: state.isVideo,
@@ -28,7 +32,11 @@ class HomeScreenCallHandler {
     }
   }
 
-  static void _showIncomingCallDialog(BuildContext context, bloc.CallState state) {
+  static void _showIncomingCallDialog(
+    BuildContext context,
+    bloc.CallState state,
+    CallBloc callBloc,
+  ) {
     if (state.peerId == null || state.peerName == null) return;
 
     showDialog(
@@ -40,13 +48,11 @@ class HomeScreenCallHandler {
         isVideo: state.isVideo,
         onAccept: () {
           Navigator.of(dialogContext).pop();
-          context.read<CallBloc>().add(
-                CallAcceptRequested(isVideo: state.isVideo),
-              );
+          callBloc.add(CallAcceptRequested(isVideo: state.isVideo));
         },
         onReject: () {
           Navigator.of(dialogContext).pop();
-          context.read<CallBloc>().add(const CallRejectRequested());
+          callBloc.add(const CallRejectRequested());
         },
       ),
     );
@@ -54,6 +60,7 @@ class HomeScreenCallHandler {
 
   static void _navigateToCallScreen(
     BuildContext context, {
+    required CallBloc callBloc,
     required String peerId,
     required String peerName,
     required bool isVideo,
@@ -62,8 +69,8 @@ class HomeScreenCallHandler {
     final webrtcService = di.sl<webrtc.WebRTCService>();
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => BlocProvider.value(
-          value: context.read<CallBloc>(),
+        builder: (_) => BlocProvider.value(
+          value: callBloc,
           child: CallScreen(
             webrtcService: webrtcService,
             peerName: peerName,

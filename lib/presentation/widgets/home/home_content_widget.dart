@@ -1,21 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/di/injection_container.dart' as di;
-import '../../../data/datasources/remote/message_remote_datasource.dart';
+import '../../../domain/entities/conversation_entity.dart';
 import '../../../domain/entities/user_entity.dart';
-import '../../../features/chat/chat_screen.dart';
 import '../../blocs/auth/auth_bloc.dart';
 import '../../blocs/auth/auth_event.dart';
 import '../../blocs/call/call_bloc.dart';
-import '../../blocs/call/call_event.dart';
 import '../../blocs/call/call_state.dart';
-import '../../blocs/chat/chat_bloc.dart';
-import '../../blocs/chat/chat_event.dart';
 import '../../blocs/chat_list/chat_list_bloc.dart';
-import '../../blocs/chat_list/chat_list_event.dart';
 import '../../blocs/contacts/contacts_bloc.dart';
 import '../../blocs/contacts/contacts_event.dart';
-import '../../../core/network/signaling_client.dart';
+import '../../screens/chat/chat_screen_providers.dart';
 import '../home/calls_tab_content.dart';
 import '../home/chats_tab_content.dart';
 import '../home/contacts_tab_content.dart';
@@ -76,6 +71,19 @@ class _HomeContentStateful extends StatefulWidget {
 
 class _HomeContentStatefulState extends State<_HomeContentStateful> {
   int _selectedIndex = 0;
+  
+  // Cache bloc instances for performance
+  late final ChatListBloc _chatListBloc;
+  late final AuthBloc _authBloc;
+  late final ContactsBloc _contactsBloc;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _chatListBloc = context.read<ChatListBloc>();
+    _authBloc = context.read<AuthBloc>();
+    _contactsBloc = context.read<ContactsBloc>();
+  }
 
   void _onDestinationSelected(int index) {
     setState(() {
@@ -89,23 +97,20 @@ class _HomeContentStatefulState extends State<_HomeContentStateful> {
       user: widget.user,
       selectedIndex: _selectedIndex,
       onDestinationSelected: _onDestinationSelected,
-      onNewChat: () => _showNewChatDialog(context),
-      onAddContact: () => _showAddContactDialog(context),
-      onProfileTap: () => _showProfileDialog(context),
+      onNewChat: _showNewChatDialog,
+      onAddContact: _showAddContactDialog,
+      onProfileTap: _showProfileDialog,
+      authBloc: _authBloc,
     );
   }
 
-  void _showNewChatDialog(BuildContext context) {
-    final chatListBloc = context.read<ChatListBloc>();
-    
+  void _showNewChatDialog() {
     showDialog(
       context: context,
       builder: (dialogContext) => UserSearchDialog(
         onUserSelected: (user) {
           Navigator.of(dialogContext).pop();
           _navigateToChatScreen(
-            context: context,
-            chatListBloc: chatListBloc,
             userId: user.id,
             peerName: user.name,
             username: user.username,
@@ -115,18 +120,14 @@ class _HomeContentStatefulState extends State<_HomeContentStateful> {
     );
   }
 
-  void _showAddContactDialog(BuildContext context) {
-    final contactsBloc = context.read<ContactsBloc>();
-    
+  void _showAddContactDialog() {
     showDialog(
       context: context,
       builder: (dialogContext) => UserSearchDialog(
         onUserSelected: (user) {
           Navigator.of(dialogContext).pop();
-          // Add contact instead of navigating to chat
-          contactsBloc.add(ContactAddRequested(user.id));
+          _contactsBloc.add(ContactAddRequested(user.id));
           
-          // Show success message
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text('${user.name} добавлен в контакты'),
@@ -138,7 +139,7 @@ class _HomeContentStatefulState extends State<_HomeContentStateful> {
     );
   }
 
-  void _showProfileDialog(BuildContext context) {
+  void _showProfileDialog() {
     final user = widget.user;
     if (user != null) {
       ProfileDialog.show(context, user);
@@ -146,74 +147,27 @@ class _HomeContentStatefulState extends State<_HomeContentStateful> {
   }
 
   void _navigateToChatScreen({
-    required BuildContext context,
-    required ChatListBloc chatListBloc,
     required String userId,
     required String peerName,
     required String username,
   }) {
+    final now = DateTime.now();
+    final conversation = ConversationEntity(
+      id: userId,
+      type: 'private',
+      peerId: userId,
+      peerName: peerName,
+      peerUsername: username,
+      createdAt: now,
+      updatedAt: now,
+    );
+
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (newContext) => MultiBlocProvider(
-          providers: [
-            BlocProvider<ChatBloc>(
-              create: (_) {
-                // Get current user ID from AuthBloc if available
-                String? currentUserId;
-                try {
-                  final authBloc = newContext.read<AuthBloc>();
-                  currentUserId = authBloc.state.user?.id;
-                } catch (_) {
-                  // AuthBloc not in context, will try to get from storage
-                }
-                
-                final chatBloc = ChatBloc(
-                  signaling: di.sl<SignalingClient>(),
-                  messageDataSource: di.sl<MessageRemoteDataSource>(),
-                  currentUserId: currentUserId,
-                  onMessageSent: (peerId, message, timestamp) {
-                    chatListBloc.add(
-                      ChatListMessageSent(
-                        peerId: peerId,
-                        message: message,
-                        timestamp: timestamp,
-                      ),
-                    );
-                  },
-                );
-                chatBloc.add(ChatMessagesLoadRequested(peerId: userId));
-                return chatBloc;
-              },
-            ),
-            BlocProvider<CallBloc>(
-              create: (_) => di.sl<CallBloc>(),
-            ),
-          ],
-          child: ChatScreen(
-            peerId: userId,
-            peerName: peerName,
-            username: username,
-            onVideoCall: () {
-              final callBloc = newContext.read<CallBloc>();
-              callBloc.add(
-                CallStartRequested(
-                  peerId: userId,
-                  peerName: peerName,
-                  isVideo: true,
-                ),
-              );
-            },
-            onAudioCall: () {
-              final callBloc = newContext.read<CallBloc>();
-              callBloc.add(
-                CallStartRequested(
-                  peerId: userId,
-                  peerName: peerName,
-                  isVideo: false,
-                ),
-              );
-            },
-          ),
+        builder: (_) => ChatScreenProviders(
+          conversation: conversation,
+          chatListBloc: _chatListBloc,
+          currentUserId: _authBloc.state.user?.id,
         ),
       ),
     );
@@ -229,6 +183,7 @@ class _HomeScaffold extends StatelessWidget {
   final VoidCallback onNewChat;
   final VoidCallback onAddContact;
   final VoidCallback onProfileTap;
+  final AuthBloc authBloc;
 
   const _HomeScaffold({
     required this.user,
@@ -237,11 +192,11 @@ class _HomeScaffold extends StatelessWidget {
     required this.onNewChat,
     required this.onAddContact,
     required this.onProfileTap,
+    required this.authBloc,
   });
 
   @override
   Widget build(BuildContext context) {
-    final authBloc = context.read<AuthBloc>();
     return Scaffold(
       appBar: HomeAppBar(
         user: user,
@@ -280,7 +235,6 @@ class _HomeScaffold extends StatelessWidget {
       ),
     );
   }
-
 }
 
 /// Logout confirmation dialog

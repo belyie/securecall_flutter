@@ -60,7 +60,7 @@ class CallIncomingReceived extends CallEvent {
   List<Object?> get props => [callerId, callerName, isVideo];
 }
 
-/// Call state changed
+/// Call state changed (connecting)
 class CallStateChanged extends CallEvent {
   final String? peerId;
   final bool isIncoming;
@@ -72,4 +72,19 @@ class CallStateChanged extends CallEvent {
 
   @override
   List<Object?> get props => [peerId, isIncoming];
+}
+
+/// WebRTC call connected
+class CallConnected extends CallEvent {
+  const CallConnected();
+}
+
+/// WebRTC call ended
+class CallEnded extends CallEvent {
+  const CallEnded();
+}
+
+/// WebRTC call idle
+class CallIdle extends CallEvent {
+  const CallIdle();
 }

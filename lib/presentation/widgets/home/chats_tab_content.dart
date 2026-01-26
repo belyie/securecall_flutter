@@ -1,22 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../../core/di/injection_container.dart' as di;
 import '../../../core/localization/app_strings.dart';
-import '../../../data/datasources/remote/message_remote_datasource.dart';
 import '../../../domain/entities/conversation_entity.dart';
 import '../../../domain/entities/user_entity.dart';
 import '../../blocs/auth/auth_bloc.dart';
 import '../../blocs/chat_list/chat_list_bloc.dart';
 import '../../blocs/chat_list/chat_list_event.dart';
 import '../../blocs/chat_list/chat_list_state.dart';
+import '../../screens/chat/chat_screen_providers.dart';
 import '../common/empty_state.dart';
 import '../common/user_avatar.dart';
-import '../../../features/chat/chat_screen.dart';
-import '../../blocs/chat/chat_bloc.dart';
-import '../../blocs/chat/chat_event.dart';
-import '../../blocs/call/call_bloc.dart';
-import '../../blocs/call/call_event.dart';
-import '../../../core/network/signaling_client.dart';
 
 /// Chats tab content widget
 class ChatsTabContent extends StatefulWidget {
@@ -32,28 +25,31 @@ class ChatsTabContent extends StatefulWidget {
 }
 
 class _ChatsTabContentState extends State<ChatsTabContent> {
+  late final ChatListBloc _chatListBloc;
+  late final AuthBloc _authBloc;
   bool _hasLoaded = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Cache bloc instances once
+    _chatListBloc = context.read<ChatListBloc>();
+    _authBloc = context.read<AuthBloc>();
+    
+    // Auto-load on first build
+    if (!_hasLoaded) {
+      _hasLoaded = true;
+      _chatListBloc.add(const ChatListLoadRequested());
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<ChatListBloc, ChatListState>(
+      bloc: _chatListBloc,
       builder: (context, state) {
-        // Auto-load on initial state (only once)
-        if (state.status == ChatListStatus.initial && !_hasLoaded) {
-          _hasLoaded = true;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
-            try {
-              final bloc = context.read<ChatListBloc>();
-              bloc.add(const ChatListLoadRequested());
-            } catch (e) {
-              // BLoC might be disposed, ignore
-            }
-          });
-          return const Center(child: CircularProgressIndicator());
-        }
-        
-        if (state.status == ChatListStatus.loading) {
+        if (state.status == ChatListStatus.initial ||
+            state.status == ChatListStatus.loading) {
           return const Center(child: CircularProgressIndicator());
         }
 
@@ -74,9 +70,7 @@ class _ChatsTabContentState extends State<ChatsTabContent> {
                 ),
                 const SizedBox(height: 16),
                 ElevatedButton(
-                  onPressed: () {
-                    context.read<ChatListBloc>().add(const ChatListLoadRequested());
-                  },
+                  onPressed: () => _chatListBloc.add(const ChatListLoadRequested()),
                   child: const Text('Повторить'),
                 ),
               ],
@@ -101,7 +95,7 @@ class _ChatsTabContentState extends State<ChatsTabContent> {
 
         return RefreshIndicator(
           onRefresh: () async {
-            context.read<ChatListBloc>().add(const ChatListRefreshRequested());
+            _chatListBloc.add(const ChatListRefreshRequested());
           },
           child: ListView.builder(
             itemCount: state.conversations.length,
@@ -109,7 +103,7 @@ class _ChatsTabContentState extends State<ChatsTabContent> {
               final conversation = state.conversations[index];
               return _ChatListItem(
                 conversation: conversation,
-                onTap: () => _openChat(context, conversation),
+                onTap: () => _openChat(conversation),
               );
             },
           ),
@@ -118,75 +112,17 @@ class _ChatsTabContentState extends State<ChatsTabContent> {
     );
   }
 
-  void _openChat(BuildContext context, ConversationEntity conversation) {
+  void _openChat(ConversationEntity conversation) {
     if (conversation.peerId == null || conversation.peerName == null) {
       return;
     }
 
-    // Get BLoC instances at the start
-    final chatListBloc = context.read<ChatListBloc>();
-    
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => MultiBlocProvider(
-          providers: [
-            BlocProvider<ChatBloc>(
-              create: (_) {
-                // Get current user ID from AuthBloc if available
-                String? currentUserId;
-                try {
-                  final authBloc = context.read<AuthBloc>();
-                  currentUserId = authBloc.state.user?.id;
-                } catch (_) {
-                  // AuthBloc not in context
-                }
-                
-                // Set up callback to update chat list when message is sent
-                final chatBloc = ChatBloc(
-                  signaling: di.sl<SignalingClient>(),
-                  messageDataSource: di.sl<MessageRemoteDataSource>(),
-                  currentUserId: currentUserId,
-                  onMessageSent: (peerId, message, timestamp) {
-                    chatListBloc.add(
-                      ChatListMessageSent(
-                        peerId: peerId,
-                        message: message,
-                        timestamp: timestamp,
-                      ),
-                    );
-                  },
-                );
-                chatBloc.add(ChatMessagesLoadRequested(peerId: conversation.peerId!));
-                return chatBloc;
-              },
-            ),
-            BlocProvider<CallBloc>(
-              create: (_) => di.sl<CallBloc>(),
-            ),
-          ],
-          child: ChatScreen(
-            peerId: conversation.peerId!,
-            peerName: conversation.peerName!,
-            username: conversation.peerUsername ?? '',
-            onVideoCall: () {
-              context.read<CallBloc>().add(
-                    CallStartRequested(
-                      peerId: conversation.peerId!,
-                      peerName: conversation.peerName!,
-                      isVideo: true,
-                    ),
-                  );
-            },
-            onAudioCall: () {
-              context.read<CallBloc>().add(
-                    CallStartRequested(
-                      peerId: conversation.peerId!,
-                      peerName: conversation.peerName!,
-                      isVideo: false,
-                    ),
-                  );
-            },
-          ),
+        builder: (_) => ChatScreenProviders(
+          conversation: conversation,
+          chatListBloc: _chatListBloc,
+          currentUserId: _authBloc.state.user?.id,
         ),
       ),
     );

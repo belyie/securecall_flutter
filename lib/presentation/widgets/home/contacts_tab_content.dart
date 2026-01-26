@@ -1,28 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../../core/di/injection_container.dart' as di;
 import '../../../core/localization/app_strings.dart';
-import '../../../core/network/signaling_client.dart';
-import '../../../core/utils/logger.dart';
-import '../../../data/datasources/remote/message_remote_datasource.dart';
 import '../../../domain/entities/contact_entity.dart';
+import '../../../domain/entities/conversation_entity.dart';
 import '../../blocs/auth/auth_bloc.dart';
-import '../../blocs/call/call_bloc.dart';
-import '../../blocs/call/call_event.dart';
-import '../../blocs/chat/chat_bloc.dart';
-import '../../blocs/chat/chat_event.dart';
 import '../../blocs/chat_list/chat_list_bloc.dart';
-import '../../blocs/chat_list/chat_list_event.dart';
 import '../../blocs/contacts/contacts_bloc.dart';
 import '../../blocs/contacts/contacts_event.dart';
 import '../../blocs/contacts/contacts_state.dart';
-import '../../../features/chat/chat_screen.dart';
+import '../../screens/chat/chat_screen_providers.dart';
 import '../common/empty_state.dart';
 import '../common/user_avatar.dart';
 import '../common/error_snackbar.dart';
 
 /// Contacts tab content widget
-class ContactsTabContent extends StatelessWidget {
+class ContactsTabContent extends StatefulWidget {
   final VoidCallback? onAddContact;
 
   const ContactsTabContent({
@@ -31,23 +23,41 @@ class ContactsTabContent extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    // Load contacts when widget is built
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      try {
-        context.read<ContactsBloc>().add(const ContactsLoadRequested());
-      } catch (_) {
-        // ContactsBloc not in context yet
-      }
-    });
+  State<ContactsTabContent> createState() => _ContactsTabContentState();
+}
+
+class _ContactsTabContentState extends State<ContactsTabContent> {
+  late final ContactsBloc _contactsBloc;
+  late final ChatListBloc _chatListBloc;
+  late final AuthBloc _authBloc;
+  bool _hasLoaded = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Cache bloc instances once
+    _contactsBloc = context.read<ContactsBloc>();
+    _chatListBloc = context.read<ChatListBloc>();
+    _authBloc = context.read<AuthBloc>();
     
+    // Load contacts on first build
+    if (!_hasLoaded) {
+      _hasLoaded = true;
+      _contactsBloc.add(const ContactsLoadRequested());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return BlocListener<ContactsBloc, ContactsState>(
+      bloc: _contactsBloc,
       listener: (context, state) {
         if (state.status == ContactsStatus.error && state.errorMessage != null) {
           AppSnackBar.showError(context, state.errorMessage!);
         }
       },
       child: BlocBuilder<ContactsBloc, ContactsState>(
+        bloc: _contactsBloc,
         builder: (context, state) {
           if (state.status == ContactsStatus.initial ||
               state.status == ContactsStatus.loading ||
@@ -61,9 +71,7 @@ class ContactsTabContent extends StatelessWidget {
               title: 'Ошибка загрузки',
               subtitle: state.errorMessage ?? 'Не удалось загрузить контакты',
               action: ElevatedButton.icon(
-                onPressed: () {
-                  context.read<ContactsBloc>().add(const ContactsLoadRequested());
-                },
+                onPressed: () => _contactsBloc.add(const ContactsLoadRequested()),
                 icon: const Icon(Icons.refresh),
                 label: const Text('Повторить'),
               ),
@@ -75,9 +83,9 @@ class ContactsTabContent extends StatelessWidget {
               icon: Icons.people_outline,
               title: AppStrings.noContactsTitle,
               subtitle: AppStrings.noContactsSubtitle,
-              action: onAddContact != null
+              action: widget.onAddContact != null
                   ? FilledButton.icon(
-                      onPressed: onAddContact,
+                      onPressed: widget.onAddContact,
                       icon: const Icon(Icons.person_add),
                       label: const Text(AppStrings.addContact),
                     )
@@ -87,7 +95,7 @@ class ContactsTabContent extends StatelessWidget {
 
           return RefreshIndicator(
             onRefresh: () async {
-              context.read<ContactsBloc>().add(const ContactsRefreshRequested());
+              _contactsBloc.add(const ContactsRefreshRequested());
             },
             child: ListView.builder(
               padding: const EdgeInsets.all(8),
@@ -96,27 +104,15 @@ class ContactsTabContent extends StatelessWidget {
                 final contact = state.contacts[index];
                 return _ContactListItem(
                   contact: contact,
-                  onTap: () {
-                    _navigateToChatScreen(
-                      context: context,
-                      userId: contact.user.id,
-                      peerName: contact.user.name,
-                      username: contact.user.username,
-                    );
-                  },
-                  onNavigateToChat: (userId, peerName, username) {
-                    _navigateToChatScreen(
-                      context: context,
-                      userId: userId,
-                      peerName: peerName,
-                      username: username,
-                    );
-                  },
-                  onRemove: () {
-                    context.read<ContactsBloc>().add(
-                          ContactRemoveRequested(contact.user.id),
-                        );
-                  },
+                  onTap: () => _navigateToChatScreen(
+                    userId: contact.user.id,
+                    peerName: contact.user.name,
+                    username: contact.user.username,
+                  ),
+                  onNavigateToChat: _navigateToChatScreen,
+                  onRemove: () => _contactsBloc.add(
+                    ContactRemoveRequested(contact.user.id),
+                  ),
                 );
               },
             ),
@@ -127,104 +123,26 @@ class ContactsTabContent extends StatelessWidget {
   }
 
   void _navigateToChatScreen({
-    required BuildContext context,
     required String userId,
     required String peerName,
     required String username,
   }) {
-    // Get ChatListBloc from context BEFORE navigation
-    // This context should have access to ChatListBloc from HomeContentWidget
-    ChatListBloc? chatListBloc;
-    try {
-      chatListBloc = context.read<ChatListBloc>();
-    } catch (e) {
-      // If ChatListBloc is not in context, log warning
-      // This should not happen if ContactsTabContent is used within HomeContentWidget
-      AppLogger.warning('ChatListBloc not found in context: $e');
-    }
-
-    // Store reference to use in callback
-    final chatListBlocRef = chatListBloc;
+    final conversation = ConversationEntity(
+      id: userId,
+      type: 'private',
+      peerId: userId,
+      peerName: peerName,
+      peerUsername: username,
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+    );
 
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (newContext) => MultiBlocProvider(
-          providers: [
-            BlocProvider<ChatBloc>(
-              create: (_) {
-                // Get current user ID from AuthBloc if available
-                String? currentUserId;
-                try {
-                  final authBloc = context.read<AuthBloc>();
-                  currentUserId = authBloc.state.user?.id;
-                } catch (_) {
-                  // AuthBloc not in context
-                }
-                
-                final chatBloc = ChatBloc(
-                  signaling: di.sl<SignalingClient>(),
-                  messageDataSource: di.sl<MessageRemoteDataSource>(),
-                  currentUserId: currentUserId,
-                  onMessageSent: (peerId, message, timestamp) {
-                    // Use the ChatListBloc from the original context
-                    if (chatListBlocRef != null) {
-                      chatListBlocRef.add(
-                        ChatListMessageSent(
-                          peerId: peerId,
-                          message: message,
-                          timestamp: timestamp,
-                        ),
-                      );
-                    } else {
-                      // Fallback: try to get from new context
-                      try {
-                        final bloc = newContext.read<ChatListBloc>();
-                        bloc.add(
-                          ChatListMessageSent(
-                            peerId: peerId,
-                            message: message,
-                            timestamp: timestamp,
-                          ),
-                        );
-                      } catch (e) {
-                        AppLogger.warning('Could not update chat list after sending message: $e');
-                      }
-                    }
-                  },
-                );
-                chatBloc.add(ChatMessagesLoadRequested(peerId: userId));
-                return chatBloc;
-              },
-            ),
-            BlocProvider<CallBloc>(
-              create: (_) => di.sl<CallBloc>(),
-            ),
-          ],
-          child: ChatScreen(
-            peerId: userId,
-            peerName: peerName,
-            username: username,
-            onVideoCall: () {
-              final callBloc = newContext.read<CallBloc>();
-              callBloc.add(
-                CallStartRequested(
-                  peerId: userId,
-                  peerName: peerName,
-                  isVideo: true,
-                ),
-              );
-            },
-            onAudioCall: () {
-              final callBloc = newContext.read<CallBloc>();
-              callBloc.add(
-                CallStartRequested(
-                  peerId: userId,
-                  peerName: peerName,
-                  isVideo: false,
-                ),
-              );
-            },
-          ),
+        builder: (_) => ChatScreenProviders(
+          conversation: conversation,
+          chatListBloc: _chatListBloc,
+          currentUserId: _authBloc.state.user?.id,
         ),
       ),
     );
@@ -236,7 +154,7 @@ class _ContactListItem extends StatelessWidget {
   final ContactEntity contact;
   final VoidCallback? onTap;
   final VoidCallback? onRemove;
-  final Function(String userId, String peerName, String username)? onNavigateToChat;
+  final void Function({required String userId, required String peerName, required String username})? onNavigateToChat;
 
   const _ContactListItem({
     required this.contact,
@@ -285,9 +203,9 @@ class _ContactListItem extends StatelessWidget {
               onTap: () {
                 Navigator.pop(context);
                 onNavigateToChat?.call(
-                  contact.user.id,
-                  contact.user.name,
-                  contact.user.username,
+                  userId: contact.user.id,
+                  peerName: contact.user.name,
+                  username: contact.user.username,
                 );
               },
             ),

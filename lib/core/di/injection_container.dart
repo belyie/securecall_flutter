@@ -189,6 +189,8 @@ void _initBlocs() {
       registerUseCase: sl(),
       logoutUseCase: sl(),
       getCurrentUserUseCase: sl(),
+      signaling: sl(),
+      tokenManager: sl(),
     ),
   );
 
@@ -196,6 +198,7 @@ void _initBlocs() {
     () => CallBloc(
       webrtcService: sl(),
       signaling: sl(),
+      tokenManager: sl(),
     ),
   );
 

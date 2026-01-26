@@ -1,6 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/utils/logger.dart';
-import '../../../core/di/injection_container.dart' as di;
 import '../../../core/network/signaling_client.dart';
 import '../../../core/auth/token_manager.dart';
 import '../../../domain/usecases/auth/login_usecase.dart';
@@ -16,13 +15,19 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   final RegisterUseCase registerUseCase;
   final LogoutUseCase logoutUseCase;
   final GetCurrentUserUseCase getCurrentUserUseCase;
+  final SignalingClient _signaling;
+  final TokenManager _tokenManager;
 
   AuthBloc({
     required this.loginUseCase,
     required this.registerUseCase,
     required this.logoutUseCase,
     required this.getCurrentUserUseCase,
-  }) : super(const AuthState.initial()) {
+    required SignalingClient signaling,
+    required TokenManager tokenManager,
+  })  : _signaling = signaling,
+        _tokenManager = tokenManager,
+        super(const AuthState.initial()) {
     on<AuthCheckRequested>(_onAuthCheckRequested);
     on<AuthLoginRequested>(_onLoginRequested);
     on<AuthRegisterRequested>(_onRegisterRequested);
@@ -38,8 +43,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     emit(const AuthState.loading());
 
     // First check if we have tokens - if not, skip API call
-    final tokenManager = di.sl<TokenManager>();
-    if (!tokenManager.hasTokens) {
+    if (!_tokenManager.hasTokens) {
       AppLogger.debug('No tokens found, skipping auth check');
       emit(const AuthState.unauthenticated());
       return;
@@ -160,12 +164,9 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   /// Connect to signaling server after authentication
   Future<void> _connectSignaling() async {
     try {
-      final signaling = di.sl<SignalingClient>();
-      final tokenManager = di.sl<TokenManager>();
-      
-      final token = await tokenManager.getValidToken();
+      final token = await _tokenManager.getValidToken();
       if (token != null) {
-        await signaling.connect(token);
+        await _signaling.connect(token);
         AppLogger.info('Signaling client connected');
       }
     } catch (e) {
@@ -176,8 +177,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   /// Disconnect from signaling server
   void _disconnectSignaling() {
     try {
-      final signaling = di.sl<SignalingClient>();
-      signaling.disconnect();
+      _signaling.disconnect();
       AppLogger.info('Signaling client disconnected');
     } catch (e) {
       AppLogger.error('Failed to disconnect signaling client', e);

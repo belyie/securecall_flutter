@@ -61,9 +61,20 @@ class MessageRemoteDataSourceImpl implements MessageRemoteDataSource {
         return [];
       }
 
-      return messagesData
-          .map((json) => json as Map<String, dynamic>)
-          .toList();
+      // Decode base64-encoded content in messages
+      return messagesData.map((json) {
+        final messageMap = Map<String, dynamic>.from(json as Map<String, dynamic>);
+        if (messageMap['content'] is String) {
+          try {
+            final base64Content = messageMap['content'] as String;
+            messageMap['content'] = utf8.decode(base64Decode(base64Content));
+          } catch (e) {
+            // If decoding fails, keep original content (might be plain text or invalid base64)
+            // Log error but don't fail the entire request
+          }
+        }
+        return messageMap;
+      }).toList();
     } on ServerException catch (e) {
       // If 404 - chat doesn't exist yet, return empty list instead of error
       if (e.statusCode == 404) {
@@ -144,7 +155,7 @@ class _ConversationModel {
       peerId: json['peer_id'] as String?,
       peerName: json['peer_name'] as String?,
       peerUsername: json['peer_username'] as String?,
-      lastMessage: json['last_message'] as String?,
+      lastMessage: _decodeBase64Content(json['last_message'] as String?),
       lastMessageAt: json['last_message_at'] != null
           ? DateTime.parse(json['last_message_at'] as String)
           : null,
@@ -169,5 +180,18 @@ class _ConversationModel {
       createdAt: createdAt,
       updatedAt: updatedAt,
     );
+  }
+
+  /// Decode base64-encoded content
+  static String? _decodeBase64Content(String? content) {
+    if (content == null || content.isEmpty) {
+      return content;
+    }
+    try {
+      return utf8.decode(base64Decode(content));
+    } catch (e) {
+      // If decoding fails, return original content (might be plain text or invalid base64)
+      return content;
+    }
   }
 }

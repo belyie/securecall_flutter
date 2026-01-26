@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../../core/di/injection_container.dart' as di;
 import '../../../core/network/signaling_client.dart';
 import '../../../core/auth/token_manager.dart';
 import '../../../core/utils/logger.dart';
@@ -12,14 +11,17 @@ import 'call_state.dart';
 class CallBloc extends Bloc<CallEvent, CallState> {
   final webrtc.WebRTCService _webrtcService;
   final SignalingClient _signaling;
+  final TokenManager _tokenManager;
   StreamSubscription<SignalingMessage>? _signalingSubscription;
   StreamSubscription<webrtc.CallState>? _webrtcStateSubscription;
 
   CallBloc({
     required webrtc.WebRTCService webrtcService,
     required SignalingClient signaling,
+    required TokenManager tokenManager,
   })  : _webrtcService = webrtcService,
         _signaling = signaling,
+        _tokenManager = tokenManager,
         super(const CallState.idle()) {
     on<CallStartRequested>(_onCallStartRequested);
     on<CallAcceptRequested>(_onCallAcceptRequested);
@@ -27,6 +29,9 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     on<CallEndRequested>(_onCallEndRequested);
     on<CallIncomingReceived>(_onCallIncomingReceived);
     on<CallStateChanged>(_onCallStateChanged);
+    on<CallConnected>(_onCallConnected);
+    on<CallEnded>(_onCallEnded);
+    on<CallIdle>(_onCallIdle);
 
     _initSignaling();
     _initWebRTC();
@@ -48,14 +53,13 @@ class CallBloc extends Bloc<CallEvent, CallState> {
 
   void _initWebRTC() {
     // Set auth token
-    final tokenManager = di.sl<TokenManager>();
-    tokenManager.getValidToken().then((token) {
+    _tokenManager.getValidToken().then((token) {
       if (token != null) {
         _webrtcService.setAuthToken(token);
       }
     });
 
-    // Listen to WebRTC state changes
+    // Listen to WebRTC state changes and dispatch events
     _webrtcStateSubscription = _webrtcService.callState.listen((webrtcState) {
       if (state.peerId != null) {
         switch (webrtcState) {
@@ -66,13 +70,13 @@ class CallBloc extends Bloc<CallEvent, CallState> {
             add(CallStateChanged(peerId: state.peerId, isIncoming: state.isIncoming));
             break;
           case webrtc.CallState.connected:
-            emit(state.copyWith(status: CallStateStatus.connected));
+            add(const CallConnected());
             break;
           case webrtc.CallState.ended:
-            emit(const CallState.ended());
+            add(const CallEnded());
             break;
           case webrtc.CallState.idle:
-            emit(const CallState.idle());
+            add(const CallIdle());
             break;
         }
       }
@@ -149,6 +153,27 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     if (state.peerId != null) {
       emit(state.copyWith(status: CallStateStatus.connecting));
     }
+  }
+
+  void _onCallConnected(
+    CallConnected event,
+    Emitter<CallState> emit,
+  ) {
+    emit(state.copyWith(status: CallStateStatus.connected));
+  }
+
+  void _onCallEnded(
+    CallEnded event,
+    Emitter<CallState> emit,
+  ) {
+    emit(const CallState.ended());
+  }
+
+  void _onCallIdle(
+    CallIdle event,
+    Emitter<CallState> emit,
+  ) {
+    emit(const CallState.idle());
   }
 
   @override

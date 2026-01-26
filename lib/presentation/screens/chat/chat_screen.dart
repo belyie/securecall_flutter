@@ -1,46 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import '../../presentation/blocs/chat/chat_bloc.dart';
-import '../../presentation/blocs/chat/chat_event.dart';
-import '../../presentation/blocs/chat/chat_state.dart';
-import '../../core/crypto/protocol.dart';
+import '../../blocs/call/call_bloc.dart';
+import '../../blocs/call/call_event.dart';
+import '../../blocs/chat/chat_bloc.dart';
+import '../../blocs/chat/chat_event.dart';
+import '../../blocs/chat/chat_message.dart';
+import '../../blocs/chat/chat_state.dart';
 
-class ChatMessage {
-  final String id;
-  final String senderId;
-  final String content;
-  final DateTime timestamp;
-  final bool isMe;
-  final bool isDelivered;
-  final bool isRead;
-
-  ChatMessage({
-    required this.id,
-    required this.senderId,
-    required this.content,
-    required this.timestamp,
-    required this.isMe,
-    this.isDelivered = false,
-    this.isRead = false,
-  });
-}
-
+/// Chat screen with its own state and bloc initialization
 class ChatScreen extends StatefulWidget {
   final String peerId;
   final String peerName;
   final String username;
-  final SecureSession? session;
-  final VoidCallback onVideoCall;
-  final VoidCallback onAudioCall;
 
   const ChatScreen({
     super.key,
     required this.peerId,
     required this.peerName,
     required this.username,
-    this.session,
-    required this.onVideoCall,
-    required this.onAudioCall,
   });
 
   @override
@@ -64,7 +41,6 @@ class _ChatScreenState extends State<ChatScreen> {
 
     _messageController.clear();
 
-    // Send message through BLoC (business logic)
     chatBloc.add(
       ChatMessageSendRequested(
         peerId: widget.peerId,
@@ -89,10 +65,11 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Get theme and BLoC instances at the start (to avoid multiple InheritedWidget lookups)
+    // Get all bloc instances once at the start
     final theme = Theme.of(context);
     final chatBloc = context.read<ChatBloc>();
-    
+    final callBloc = context.read<CallBloc>();
+
     return BlocBuilder<ChatBloc, ChatState>(
       builder: (context, state) {
         return Scaffold(
@@ -141,11 +118,27 @@ class _ChatScreenState extends State<ChatScreen> {
             actions: [
               IconButton(
                 icon: const Icon(Icons.videocam),
-                onPressed: widget.onVideoCall,
+                onPressed: () {
+                  callBloc.add(
+                    CallStartRequested(
+                      peerId: widget.peerId,
+                      peerName: widget.peerName,
+                      isVideo: true,
+                    ),
+                  );
+                },
               ),
               IconButton(
                 icon: const Icon(Icons.call),
-                onPressed: widget.onAudioCall,
+                onPressed: () {
+                  callBloc.add(
+                    CallStartRequested(
+                      peerId: widget.peerId,
+                      peerName: widget.peerName,
+                      isVideo: false,
+                    ),
+                  );
+                },
               ),
               IconButton(
                 icon: const Icon(Icons.more_vert),
@@ -156,57 +149,56 @@ class _ChatScreenState extends State<ChatScreen> {
             ],
           ),
           body: Column(
-        children: [
-          // Messages list
-          Expanded(
-            child: state.status == ChatStatus.loading
-                ? const Center(child: CircularProgressIndicator())
-                : state.messages.isEmpty
-                    ? const _EmptyState()
-                    : _MessagesList(
-                        messages: state.messages,
-                        scrollController: _scrollController,
-                        onFormatDate: _formatDate,
-                        onIsSameDay: _isSameDay,
-                        onFormatTime: _formatTime,
-                      ),
-          ),
-          // Encryption info banner
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            color: theme.colorScheme.surface,
-            child: Row(
-              children: [
-                Icon(
-                  Icons.enhanced_encryption,
-                  size: 16,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Messages are end-to-end encrypted. No one outside of this chat can read them.',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Colors.grey[500],
+            children: [
+              // Messages list
+              Expanded(
+                child: state.status == ChatStatus.loading
+                    ? const Center(child: CircularProgressIndicator())
+                    : state.messages.isEmpty
+                        ? const _EmptyState()
+                        : _MessagesList(
+                            messages: state.messages,
+                            scrollController: _scrollController,
+                            onFormatDate: _formatDate,
+                            onIsSameDay: _isSameDay,
+                            onFormatTime: _formatTime,
+                          ),
+              ),
+              // Encryption info banner
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                color: theme.colorScheme.surface,
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.enhanced_encryption,
+                      size: 16,
+                      color: theme.colorScheme.primary,
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Messages are end-to-end encrypted. No one outside of this chat can read them.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.grey[500],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              // Input field
+              _InputField(
+                messageController: _messageController,
+                onSendMessage: () => _sendMessage(chatBloc),
+              ),
+            ],
           ),
-          // Input field
-          _InputField(
-            messageController: _messageController,
-            onSendMessage: () => _sendMessage(chatBloc),
-          ),
-        ],
-      ),
         );
       },
     );
   }
-
 
   bool _isSameDay(DateTime a, DateTime b) {
     return a.year == b.year && a.month == b.month && a.day == b.day;
