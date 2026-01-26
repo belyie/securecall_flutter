@@ -1,3 +1,4 @@
+import 'dart:convert';
 import '../../../core/error/exceptions.dart';
 import '../../../domain/entities/conversation_entity.dart';
 import 'dio_client.dart';
@@ -79,11 +80,15 @@ class MessageRemoteDataSourceImpl implements MessageRemoteDataSource {
   @override
   Future<Map<String, dynamic>> sendMessage(String peerId, String content) async {
     try {
+      // Encode content to base64 (server expects base64-encoded encrypted content)
+      // For now, we encode plain text as base64. In production, content should be encrypted first.
+      final base64Content = base64Encode(utf8.encode(content));
+      
       final response = await _dioClient.post<Map<String, dynamic>>(
         '/api/v1/messages',
         data: {
           'peer_id': peerId,
-          'content': content,
+          'content': base64Content,
         },
       );
 
