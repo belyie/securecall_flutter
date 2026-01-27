@@ -70,8 +70,15 @@ class _ChatScreenState extends State<ChatScreen> {
     final chatBloc = context.read<ChatBloc>();
     final callBloc = context.read<CallBloc>();
 
-    return BlocBuilder<ChatBloc, ChatState>(
-      builder: (context, state) {
+    return BlocListener<ChatBloc, ChatState>(
+      listener: (context, state) {
+        // Scroll to bottom when messages are loaded or new message is received
+        if (state.status == ChatStatus.loaded && state.messages.isNotEmpty) {
+          _scrollToBottom();
+        }
+      },
+      child: BlocBuilder<ChatBloc, ChatState>(
+        builder: (context, state) {
         return Scaffold(
           appBar: AppBar(
             titleSpacing: 0,
@@ -192,7 +199,8 @@ class _ChatScreenState extends State<ChatScreen> {
             ],
           ),
         );
-      },
+        },
+      ),
     );
   }
 

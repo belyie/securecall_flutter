@@ -23,26 +23,32 @@ class LoginScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocListener<AuthBloc, AuthState>(
       listener: _handleAuthStateChange,
-      child: Scaffold(
-        body: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const SizedBox(height: 48),
-                const AuthHeader(),
-                const SizedBox(height: 48),
-                const LoginFormWidget(),
-                const SizedBox(height: 24),
-                const SecurityInfoCard(),
-                const SizedBox(height: 16),
-                AuthSwitchLink(
-                  text: AppStrings.noAccount,
-                  linkText: AppStrings.register,
-                  onTap: onRegisterTap,
-                ),
-              ],
+      child: GestureDetector(
+        onTap: () {
+          // Unfocus when tapping outside input fields
+          FocusScope.of(context).unfocus();
+        },
+        child: Scaffold(
+          body: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 48),
+                  const AuthHeader(),
+                  const SizedBox(height: 48),
+                  const LoginFormWidget(),
+                  const SizedBox(height: 24),
+                  const SecurityInfoCard(),
+                  const SizedBox(height: 16),
+                  AuthSwitchLink(
+                    text: AppStrings.noAccount,
+                    linkText: AppStrings.register,
+                    onTap: onRegisterTap,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

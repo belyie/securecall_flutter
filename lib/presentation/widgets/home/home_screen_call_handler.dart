@@ -33,7 +33,7 @@ class HomeScreenCallHandler {
       return;
     }
     
-    // Handle permission denied - close call screen if open and show dialog
+    // Handle permission denied - show dialog (don't navigate to call screen)
     if (state.status == CallStateStatus.permissionDenied) {
       // Close call screen if it's already open
       if (_isNavigatingToCall) {

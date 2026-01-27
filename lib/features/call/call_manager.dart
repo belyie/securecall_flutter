@@ -314,17 +314,19 @@ class CallManager {
       isEncrypted: false,
     ));
     
-    // First check permission status without requesting (to avoid iOS opening settings)
-    final checkResult = await _permissionService.checkCallPermissions(isVideo: isVideo);
+    // Request permissions immediately
+    final permissionResult = await _permissionService.requestCallPermissions(
+      isVideo: isVideo,
+    );
     
-    if (!checkResult.granted) {
-      // Permissions not granted - show dialog first, don't request yet
-      _handlePermissionDenied(checkResult);
+    if (!permissionResult.granted) {
+      // Permissions not granted - show dialog
+      _handlePermissionDenied(permissionResult);
       return;
     }
     
     // Permissions are granted, proceed with call
-    AppLogger.info('Permissions already granted, starting call');
+    AppLogger.info('Permissions granted, starting call');
     _setState(_state.copyWith(status: CallStatus.ringing));
     
     try {
