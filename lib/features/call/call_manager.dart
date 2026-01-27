@@ -169,6 +169,8 @@ class CallManager {
   
   // Signaling subscription
   StreamSubscription<SignalingMessage>? _signalingSubscription;
+  /// Ensures signaling messages (offer/answer/candidate) are processed strictly one-by-one.
+  Future<void> _signalingSerial = Future.value();
   
   // Private constructor
   CallManager._();
@@ -217,31 +219,43 @@ class CallManager {
     _signalingSubscription = _signaling.messages.listen(_handleSignalingMessage);
   }
   
-  void _handleSignalingMessage(SignalingMessage message) async {
-    switch (message.type) {
-      case SignalingMessageType.callRequest:
-        await _handleIncomingCall(message);
-        break;
-      case SignalingMessageType.callAccept:
-        await _handleCallAccepted(message);
-        break;
-      case SignalingMessageType.callReject:
-        _handleCallRejected(message);
-        break;
-      case SignalingMessageType.callEnd:
-        await _handleCallEnded(message);
-        break;
-      case SignalingMessageType.offer:
-        await _handleOffer(message);
-        break;
-      case SignalingMessageType.answer:
-        await _handleAnswer(message);
-        break;
-      case SignalingMessageType.candidate:
-        await _handleCandidate(message);
-        break;
-      default:
-        break;
+  /// Process one signaling message. Always chain via [_signalingSerial] so
+  /// offer/answer/candidate are handled strictly sequentially (avoids adding
+  /// candidates before remote description is set).
+  void _handleSignalingMessage(SignalingMessage message) {
+    final prev = _signalingSerial;
+    _signalingSerial = prev.then((_) => _processSignalingMessage(message));
+  }
+  
+  Future<void> _processSignalingMessage(SignalingMessage message) async {
+    try {
+      switch (message.type) {
+        case SignalingMessageType.callRequest:
+          await _handleIncomingCall(message);
+          break;
+        case SignalingMessageType.callAccept:
+          await _handleCallAccepted(message);
+          break;
+        case SignalingMessageType.callReject:
+          _handleCallRejected(message);
+          break;
+        case SignalingMessageType.callEnd:
+          await _handleCallEnded(message);
+          break;
+        case SignalingMessageType.offer:
+          await _handleOffer(message);
+          break;
+        case SignalingMessageType.answer:
+          await _handleAnswer(message);
+          break;
+        case SignalingMessageType.candidate:
+          await _handleCandidate(message);
+          break;
+        default:
+          break;
+      }
+    } catch (e) {
+      AppLogger.warning('Signaling handler error: $e');
     }
   }
   
