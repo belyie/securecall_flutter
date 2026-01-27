@@ -163,6 +163,10 @@ class CallManager {
   int _reconnectAttempts = 0;
   static const int _maxReconnectAttempts = 3;
   
+  /// ICE candidates received before [setRemoteDescription]. Must add only after.
+  final List<Map<String, dynamic>> _pendingCandidates = [];
+  bool _remoteDescriptionSet = false;
+  
   // Signaling subscription
   StreamSubscription<SignalingMessage>? _signalingSubscription;
   
@@ -272,33 +276,72 @@ class CallManager {
   Future<void> _handleOffer(SignalingMessage message) async {
     final payload = message.payload as Map<String, dynamic>;
     final sdp = payload['sdp'] as String;
-    
+    AppLogger.info('Setting remote description (offer)');
     await _peerConnection?.setRemoteDescription(
       RTCSessionDescription(sdp, 'offer'),
     );
-    
+    _remoteDescriptionSet = true;
+    await _drainPendingCandidates();
     await _createAnswer();
   }
   
   Future<void> _handleAnswer(SignalingMessage message) async {
     final payload = message.payload as Map<String, dynamic>;
     final sdp = payload['sdp'] as String;
-    
+    AppLogger.info('Setting remote description (answer)');
     await _peerConnection?.setRemoteDescription(
       RTCSessionDescription(sdp, 'answer'),
     );
+    _remoteDescriptionSet = true;
+    await _drainPendingCandidates();
   }
   
   Future<void> _handleCandidate(SignalingMessage message) async {
     final payload = message.payload as Map<String, dynamic>;
+    final candidateStr = payload['candidate'] as String? ?? '';
+    if (candidateStr.isEmpty) {
+      AppLogger.debug('ICE: skipping empty end-of-candidates');
+      return;
+    }
     
-    final candidate = RTCIceCandidate(
-      payload['candidate'] as String,
-      payload['sdpMid'] as String?,
-      payload['sdpMLineIndex'] as int?,
-    );
+    if (!_remoteDescriptionSet || _peerConnection == null) {
+      _pendingCandidates.add(payload);
+      AppLogger.debug('ICE: queued candidate (remote desc not set yet), queue length=${_pendingCandidates.length}');
+      return;
+    }
     
-    await _peerConnection?.addCandidate(candidate);
+    try {
+      final candidate = RTCIceCandidate(
+        candidateStr,
+        payload['sdpMid'] as String?,
+        payload['sdpMLineIndex'] as int?,
+      );
+      await _peerConnection!.addCandidate(candidate);
+      AppLogger.debug('ICE: added remote candidate');
+    } catch (e) {
+      AppLogger.warning('ICE: failed to add candidate: $e');
+    }
+  }
+  
+  Future<void> _drainPendingCandidates() async {
+    if (_pendingCandidates.isEmpty) return;
+    AppLogger.info('ICE: draining ${_pendingCandidates.length} queued candidates');
+    final copy = List<Map<String, dynamic>>.from(_pendingCandidates);
+    _pendingCandidates.clear();
+    for (final p in copy) {
+      final c = p['candidate'] as String? ?? '';
+      if (c.isEmpty) continue;
+      try {
+        final candidate = RTCIceCandidate(
+          c,
+          p['sdpMid'] as String?,
+          p['sdpMLineIndex'] as int?,
+        );
+        await _peerConnection?.addCandidate(candidate);
+      } catch (e) {
+        AppLogger.warning('ICE: failed to add queued candidate: $e');
+      }
+    }
   }
   
   /// Start an outgoing call
@@ -617,12 +660,23 @@ class CallManager {
       AppLogger.debug('Added track: ${track.kind}');
     });
     
-    // Handle remote stream
-    _peerConnection?.onTrack = (RTCTrackEvent event) {
+    // Handle remote stream (unified plan: merge all tracks into one stream)
+    _peerConnection?.onTrack = (RTCTrackEvent event) async {
       AppLogger.info('Remote track received: ${event.track.kind}');
-      if (event.streams.isNotEmpty) {
-        _remoteStream = event.streams[0];
-        _remoteStreamController.add(_remoteStream!);
+      if (event.streams.isEmpty) {
+        AppLogger.debug('Remote track has no stream, skipping');
+        return;
+      }
+      try {
+        if (_remoteStream == null) {
+          _remoteStream = event.streams[0];
+          _remoteStreamController.add(_remoteStream!);
+        } else {
+          await _remoteStream!.addTrack(event.track);
+          _remoteStreamController.add(_remoteStream!);
+        }
+      } catch (e) {
+        AppLogger.warning('Failed to merge remote track: $e');
       }
     };
     
@@ -796,6 +850,9 @@ class CallManager {
   Future<void> _cleanup() async {
     _durationTimer?.cancel();
     _durationTimer = null;
+    
+    _pendingCandidates.clear();
+    _remoteDescriptionSet = false;
     
     _localStream?.getTracks().forEach((track) => track.stop());
     _localStream?.dispose();
