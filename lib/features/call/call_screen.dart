@@ -30,12 +30,15 @@ class _CallScreenState extends State<CallScreen> {
   
   bool _hasLocalStream = false;
   bool _hasRemoteStream = false;
+  bool _renderersReady = false;
+  MediaStream? _pendingLocalStream;
+  MediaStream? _pendingRemoteStream;
 
   @override
   void initState() {
     super.initState();
-    _initRenderers();
     _subscribeToStreams();
+    _initRenderers();
     // Enable speaker by default for calls
     _callManager.setSpeaker(true);
   }
@@ -43,46 +46,55 @@ class _CallScreenState extends State<CallScreen> {
   Future<void> _initRenderers() async {
     await _localRenderer.initialize();
     await _remoteRenderer.initialize();
-    
-    // Set initial streams if already available
-    if (_callManager.currentLocalStream != null) {
-      _localRenderer.srcObject = _callManager.currentLocalStream;
-      setState(() => _hasLocalStream = true);
+    if (!mounted) return;
+    _renderersReady = true;
+    setState(() {});
+
+    // Apply pending or current streams only after renderers are ready
+    final local = _pendingLocalStream ?? _callManager.currentLocalStream;
+    final remote = _pendingRemoteStream ?? _callManager.currentRemoteStream;
+    _pendingLocalStream = null;
+    _pendingRemoteStream = null;
+    if (local != null) {
+      _localRenderer.srcObject = local;
+      if (mounted) setState(() => _hasLocalStream = true);
     }
-    if (_callManager.currentRemoteStream != null) {
-      _remoteRenderer.srcObject = _callManager.currentRemoteStream;
-      setState(() => _hasRemoteStream = true);
+    if (remote != null) {
+      _remoteRenderer.srcObject = remote;
+      if (mounted) setState(() => _hasRemoteStream = true);
     }
   }
 
   void _subscribeToStreams() {
     _stateSubscription = _callManager.stateStream.listen((state) {
       if (state.status == CallStatus.ended || state.status == CallStatus.failed) {
-        if (mounted) {
-          Navigator.of(context).pop();
-        }
+        if (mounted) Navigator.of(context).pop();
       }
-      if (mounted) {
-        setState(() {});
-      }
+      if (mounted) setState(() {});
     });
 
     _localStreamSubscription = _callManager.localStream.listen((stream) {
-      if (mounted) {
-        setState(() {
-          _localRenderer.srcObject = stream;
-          _hasLocalStream = true;
-        });
+      if (!mounted) return;
+      if (!_renderersReady) {
+        _pendingLocalStream = stream;
+        return;
       }
+      setState(() {
+        _localRenderer.srcObject = stream;
+        _hasLocalStream = true;
+      });
     });
 
     _remoteStreamSubscription = _callManager.remoteStream.listen((stream) {
-      if (mounted) {
-        setState(() {
-          _remoteRenderer.srcObject = stream;
-          _hasRemoteStream = true;
-        });
+      if (!mounted) return;
+      if (!_renderersReady) {
+        _pendingRemoteStream = stream;
+        return;
       }
+      setState(() {
+        _remoteRenderer.srcObject = stream;
+        _hasRemoteStream = true;
+      });
     });
   }
 
@@ -167,10 +179,10 @@ class _CallScreenState extends State<CallScreen> {
       canPop: false,
       onPopInvokedWithResult: (didPop, result) async {
         if (didPop) return;
+        final navigator = Navigator.of(context);
         final shouldPop = await _onWillPop();
-        if (shouldPop && mounted) {
-          Navigator.of(context).pop();
-        }
+        if (!mounted) return;
+        if (shouldPop) navigator.pop();
       },
       child: Scaffold(
         backgroundColor: Colors.black,
