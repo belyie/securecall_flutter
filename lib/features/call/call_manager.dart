@@ -314,17 +314,17 @@ class CallManager {
       isEncrypted: false,
     ));
     
-    // Request permissions
-    final permissionResult = await _permissionService.requestCallPermissions(
-      isVideo: isVideo,
-    );
+    // First check permission status without requesting (to avoid iOS opening settings)
+    final checkResult = await _permissionService.checkCallPermissions(isVideo: isVideo);
     
-    if (!permissionResult.granted) {
-      _handlePermissionDenied(permissionResult);
+    if (!checkResult.granted) {
+      // Permissions not granted - show dialog first, don't request yet
+      _handlePermissionDenied(checkResult);
       return;
     }
     
-    AppLogger.info('Permissions granted, starting call');
+    // Permissions are granted, proceed with call
+    AppLogger.info('Permissions already granted, starting call');
     _setState(_state.copyWith(status: CallStatus.ringing));
     
     try {
@@ -421,6 +421,43 @@ class CallManager {
       errorMessage: message,
       permissionPermanentlyDenied: result.permanentlyDenied,
     ));
+  }
+  
+  /// Retry requesting permissions after denial (actually request now)
+  Future<void> retryPermissions() async {
+    if (_state.peerId == null || _state.peerName == null) return;
+    
+    AppLogger.info('Retrying permission request for ${_state.isVideo ? 'video' : 'audio'} call');
+    
+    _setState(_state.copyWith(status: CallStatus.requestingPermissions));
+    
+    // Now actually request permissions (user clicked "Запросить разрешения")
+    final permissionResult = await _permissionService.requestCallPermissions(
+      isVideo: _state.isVideo,
+    );
+    
+    if (!permissionResult.granted) {
+      _handlePermissionDenied(permissionResult);
+      return;
+    }
+    
+    AppLogger.info('Permissions granted after retry, starting call');
+    _setState(_state.copyWith(status: CallStatus.ringing));
+    
+    try {
+      await _initializeMedia(_state.isVideo);
+      await _createPeerConnection();
+      if (_state.peerId != null) {
+        _signaling.sendCallRequest(_state.peerId!, _state.isVideo ? 'video' : 'audio');
+      }
+    } catch (e) {
+      AppLogger.error('Failed to start call after permission retry', e);
+      _setState(_state.copyWith(
+        status: CallStatus.failed,
+        errorMessage: 'Ошибка при инициации вызова: $e',
+      ));
+      await _cleanup();
+    }
   }
   
   /// Open app settings for permissions

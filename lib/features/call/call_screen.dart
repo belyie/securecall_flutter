@@ -109,6 +109,13 @@ class _CallScreenState extends State<CallScreen> {
       return true;
     }
     
+    // Allow immediate exit if permissions are being requested
+    // Note: permissionDenied should not reach this screen
+    if (state.status == CallStatus.requestingPermissions) {
+      await _callManager.endCall();
+      return true;
+    }
+    
     // Show confirmation dialog
     final shouldEnd = await showDialog<bool>(
       context: context,
@@ -241,7 +248,12 @@ class _CallScreenState extends State<CallScreen> {
                     const Spacer(flex: 2),
                     
                     // Controls at bottom
-                    _buildControls(state),
+                    _CallControls(
+                      state: state,
+                      callManager: _callManager,
+                      isIncoming: widget.isIncoming,
+                      isVideo: widget.isVideo,
+                    ),
                     
                     const SizedBox(height: 48),
                   ],
@@ -252,24 +264,6 @@ class _CallScreenState extends State<CallScreen> {
         ),
       ),
     );
-  }
-
-  Widget _buildControls(CallState state) {
-    if (state.status == CallStatus.ringing && widget.isIncoming) {
-      return _IncomingCallControls(
-        callManager: _callManager,
-        isVideo: widget.isVideo,
-      );
-    } else if (state.status == CallStatus.connected || 
-               state.status == CallStatus.connecting ||
-               state.status == CallStatus.ringing) {
-      return _ActiveCallControls(
-        callManager: _callManager,
-        state: state,
-        isOutgoingRinging: state.status == CallStatus.ringing && !widget.isIncoming,
-      );
-    }
-    return const SizedBox.shrink();
   }
 
   String _getStatusText(CallState state) {
@@ -290,6 +284,52 @@ class _CallScreenState extends State<CallScreen> {
       case CallStatus.idle:
         return '';
     }
+  }
+}
+
+/// Call controls widget - displays appropriate controls based on call state
+class _CallControls extends StatelessWidget {
+  final CallState state;
+  final CallManager callManager;
+  final bool isIncoming;
+  final bool isVideo;
+
+  const _CallControls({
+    required this.state,
+    required this.callManager,
+    required this.isIncoming,
+    required this.isVideo,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    // Show cancel button if permissions are being requested
+    // Note: permissionDenied should not reach this screen
+    if (state.status == CallStatus.requestingPermissions) {
+      return _ControlButton(
+        icon: Icons.call_end,
+        color: Colors.red,
+        onPressed: () => callManager.endCall(),
+        label: 'Отмена',
+        large: true,
+      );
+    }
+    
+    if (state.status == CallStatus.ringing && isIncoming) {
+      return _IncomingCallControls(
+        callManager: callManager,
+        isVideo: isVideo,
+      );
+    } else if (state.status == CallStatus.connected || 
+               state.status == CallStatus.connecting ||
+               state.status == CallStatus.ringing) {
+      return _ActiveCallControls(
+        callManager: callManager,
+        state: state,
+        isOutgoingRinging: state.status == CallStatus.ringing && !isIncoming,
+      );
+    }
+    return const SizedBox.shrink();
   }
 }
 

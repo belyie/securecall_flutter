@@ -21,6 +21,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     on<CallEndRequested>(_onCallEndRequested);
     on<CallStateUpdated>(_onCallStateUpdated);
     on<CallResetRequested>(_onCallResetRequested);
+    on<CallPermissionsRetryRequested>(_onCallPermissionsRetryRequested);
 
     _subscribeToCallManager();
   }
@@ -76,6 +77,14 @@ class CallBloc extends Bloc<CallEvent, CallState> {
     emit(const CallState.idle());
   }
 
+  Future<void> _onCallPermissionsRetryRequested(
+    CallPermissionsRetryRequested event,
+    Emitter<CallState> emit,
+  ) async {
+    AppLogger.info('CallBloc: Retrying permission request');
+    await _callManager.retryPermissions();
+  }
+
   void _onCallStateUpdated(
     CallStateUpdated event,
     Emitter<CallState> emit,
@@ -94,7 +103,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
         
       case call_manager.CallStatus.requestingPermissions:
         return CallState(
-          status: CallStateStatus.connecting,
+          status: CallStateStatus.requestingPermissions,
           peerId: managerState.peerId,
           peerName: managerState.peerName,
           isVideo: managerState.isVideo,

@@ -109,6 +109,7 @@ class CallState extends Equatable {
 
 enum CallStateStatus {
   idle,
+  requestingPermissions,
   ringing,
   connecting,
   connected,

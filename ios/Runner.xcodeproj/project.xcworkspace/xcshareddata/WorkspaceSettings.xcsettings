@@ -4,5 +4,9 @@
 <dict>
 	<key>PreviewsEnabled</key>
 	<false/>
+	<key>BuildSystemType</key>
+	<string>Original</string>
+	<key>DisableBuildSystemDeprecationWarning</key>
+	<true/>
 </dict>
 </plist>

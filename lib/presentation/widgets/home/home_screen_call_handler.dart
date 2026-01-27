@@ -26,6 +26,32 @@ class HomeScreenCallHandler {
       return;
     }
     
+    // Handle requesting permissions - do NOT navigate, just wait
+    if (state.status == CallStateStatus.requestingPermissions) {
+      // Do nothing - wait for permissions to be granted or denied
+      // This prevents navigation before permissions are checked
+      return;
+    }
+    
+    // Handle permission denied - close call screen if open and show dialog
+    if (state.status == CallStateStatus.permissionDenied) {
+      // Close call screen if it's already open
+      if (_isNavigatingToCall) {
+        _isNavigatingToCall = false;
+        Navigator.of(context).popUntil((route) {
+          if (route.isFirst) return true;
+          final routeName = route.settings.name;
+          return routeName == null || !routeName.contains('CallScreen');
+        });
+      }
+      
+      if (!_isShowingPermissionDialog) {
+        _isShowingPermissionDialog = true;
+        _showPermissionDeniedDialog(context, state, callBloc);
+      }
+      return;
+    }
+    
     if (state.status == CallStateStatus.ringing && state.isIncoming) {
       // Incoming call - show dialog
       if (!_isShowingIncomingDialog) {
@@ -33,7 +59,8 @@ class HomeScreenCallHandler {
         _showIncomingCallDialog(context, state, callBloc);
       }
     } else if (state.status == CallStateStatus.ringing && !state.isIncoming) {
-      // Outgoing call - navigate to call screen immediately
+      // Outgoing call - navigate to call screen only after permissions are granted
+      // (ringing status is set AFTER permissions are granted in CallManager)
       if (!_isNavigatingToCall && state.peerId != null && state.peerName != null) {
         _isNavigatingToCall = true;
         _navigateToCallScreen(context, state);
@@ -41,16 +68,25 @@ class HomeScreenCallHandler {
     } else if (state.status == CallStateStatus.connecting ||
         state.status == CallStateStatus.connected) {
       // For incoming calls that were accepted - navigate after dialog was closed
-      if (!_isNavigatingToCall && state.peerId != null && state.peerName != null) {
+      // DO NOT navigate for outgoing calls on connecting status - wait for ringing
+      // Only navigate if not already navigating (to avoid duplicate navigation)
+      if (!_isNavigatingToCall && 
+          state.peerId != null && 
+          state.peerName != null &&
+          state.isIncoming) { // Only for incoming calls
         _isNavigatingToCall = true;
         _navigateToCallScreen(context, state);
       }
-    } else if (state.status == CallStateStatus.permissionDenied) {
-      if (!_isShowingPermissionDialog) {
-        _isShowingPermissionDialog = true;
-        _showPermissionDeniedDialog(context, state, callBloc);
-      }
     } else if (state.status == CallStateStatus.error) {
+      // Close call screen if open and show error
+      if (_isNavigatingToCall) {
+        _isNavigatingToCall = false;
+        Navigator.of(context).popUntil((route) {
+          if (route.isFirst) return true;
+          final routeName = route.settings.name;
+          return routeName == null || !routeName.contains('CallScreen');
+        });
+      }
       _showErrorSnackBar(context, state.errorMessage ?? 'Ошибка звонка');
     }
   }
@@ -72,9 +108,12 @@ class HomeScreenCallHandler {
   ) {
     showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Разрешения не предоставлены'),
-        content: Text(state.errorMessage ?? 'Для звонка необходимы разрешения'),
+        title: const Text('Необходимы разрешения'),
+        content: Text(
+          state.errorMessage ?? 'Для звонка необходимы разрешения на использование микрофона и камеры',
+        ),
         actions: [
           TextButton(
             onPressed: () {
@@ -82,7 +121,7 @@ class HomeScreenCallHandler {
               _isShowingPermissionDialog = false;
               callBloc.add(const CallResetRequested());
             },
-            child: const Text('Закрыть'),
+            child: const Text('Отмена'),
           ),
           if (state.permissionPermanentlyDenied)
             TextButton(
@@ -93,6 +132,16 @@ class HomeScreenCallHandler {
                 callBloc.add(const CallResetRequested());
               },
               child: const Text('Открыть настройки'),
+            )
+          else
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+                _isShowingPermissionDialog = false;
+                // Retry permission request
+                callBloc.add(const CallPermissionsRetryRequested());
+              },
+              child: const Text('Запросить разрешения'),
             ),
         ],
       ),

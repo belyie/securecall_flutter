@@ -90,12 +90,13 @@ flutter_launcher_icons:
   remove_alpha_ios: true
   image_path: "assets/app_icons/sc_icon.png"
   adaptive_icon_background: "#1A0033"
+  adaptive_icon_foreground: "assets/app_icons/sc_icon_adaptive.png"
 
 # flutter_native_splash — splash screen (та же иконка)
 # dart run flutter_native_splash:create
 flutter_native_splash:
   color: "#1A0033"
-  image: "assets/app_icons/sc_icon.png"
+  image: "assets/app_icons/sc_icon_adaptive.png"
   android_12:
     color: "#1A0033"
-    image: "assets/app_icons/sc_icon.png"
+    image: "assets/app_icons/sc_icon_adaptive.png"

@@ -47,16 +47,27 @@ class PermissionService {
       return PermissionResult.permanentlyDenied('microphone');
     }
     
-    final result = await Permission.microphone.request();
-    AppLogger.info('Microphone permission result: $result');
-    
-    if (result.isGranted) {
-      return PermissionResult.granted();
-    } else if (result.isPermanentlyDenied) {
-      return PermissionResult.permanentlyDenied('microphone');
-    } else {
-      return PermissionResult.denied('microphone');
+    // On iOS, if status is denied, it might be permanently denied but not reported as such
+    // Check if we can request (shouldShowRequestRationale equivalent for iOS)
+    // If status is denied and we can't request, treat as permanently denied
+    if (status.isDenied) {
+      // Try to request - but this might open settings on iOS if permanently denied
+      // We'll handle the result appropriately
+      final result = await Permission.microphone.request();
+      AppLogger.info('Microphone permission result: $result');
+      
+      if (result.isGranted) {
+        return PermissionResult.granted();
+      } else if (result.isPermanentlyDenied) {
+        return PermissionResult.permanentlyDenied('microphone');
+      } else {
+        // Still denied but not permanently - user can try again
+        return PermissionResult.denied('microphone');
+      }
     }
+    
+    // Fallback - should not reach here
+    return PermissionResult.denied('microphone');
   }
 
   /// Request camera permission for video calls
@@ -116,6 +127,40 @@ class PermissionService {
     } else {
       return await requestAudioCallPermissions();
     }
+  }
+
+  /// Check permission status without requesting (for initial check)
+  Future<PermissionResult> checkCallPermissions({required bool isVideo}) async {
+    if (isVideo) {
+      final micStatus = await Permission.microphone.status;
+      if (!micStatus.isGranted) {
+        if (micStatus.isPermanentlyDenied) {
+          return PermissionResult.permanentlyDenied('microphone');
+        }
+        // On iOS, if status is denied (not permanently), we can still try to request
+        // The dialog might not show if it was denied before, but we'll try
+        return PermissionResult.denied('microphone');
+      }
+      
+      final cameraStatus = await Permission.camera.status;
+      if (!cameraStatus.isGranted) {
+        if (cameraStatus.isPermanentlyDenied) {
+          return PermissionResult.permanentlyDenied('camera');
+        }
+        return PermissionResult.denied('camera');
+      }
+    } else {
+      final micStatus = await Permission.microphone.status;
+      if (!micStatus.isGranted) {
+        if (micStatus.isPermanentlyDenied) {
+          return PermissionResult.permanentlyDenied('microphone');
+        }
+        // On iOS, if status is denied (not permanently), we can still try to request
+        return PermissionResult.denied('microphone');
+      }
+    }
+    
+    return PermissionResult.granted();
   }
 
   /// Check if microphone permission is granted

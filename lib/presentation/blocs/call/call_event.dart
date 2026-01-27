@@ -50,6 +50,11 @@ class CallResetRequested extends CallEvent {
   const CallResetRequested();
 }
 
+/// Request permissions again (retry after denial)
+class CallPermissionsRetryRequested extends CallEvent {
+  const CallPermissionsRetryRequested();
+}
+
 /// Internal event: CallManager state updated
 class CallStateUpdated extends CallEvent {
   final call_manager.CallState managerState;
