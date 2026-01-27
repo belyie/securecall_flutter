@@ -196,7 +196,7 @@ class SignalingClient {
           final message = SignalingMessage.fromJson(json);
           _messageController.add(message);
         } catch (e) {
-          AppLogger.warning('Failed to parse signaling message line: $trimmedLine', e);
+          AppLogger.warning('Failed to parse signaling message line: $trimmedLine $e',);
         }
       }
     } catch (e) {

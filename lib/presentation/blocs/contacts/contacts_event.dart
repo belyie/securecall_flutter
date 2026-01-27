@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import '../../../domain/entities/contact_entity.dart';
+
 /// Events for contacts BLoC
 abstract class ContactsEvent extends Equatable {
   const ContactsEvent();

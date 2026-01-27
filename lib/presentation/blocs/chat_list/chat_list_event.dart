@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import '../../../domain/entities/conversation_entity.dart';
+
 /// Base class for chat list events
 abstract class ChatListEvent extends Equatable {
   const ChatListEvent();
