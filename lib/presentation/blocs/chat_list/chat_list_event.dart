@@ -63,3 +63,15 @@ class ChatListConversationRead extends ChatListEvent {
   @override
   List<Object?> get props => [conversationId];
 }
+
+/// Event when conversation is updated via WebSocket (full conversation model)
+class ChatListConversationUpdated extends ChatListEvent {
+  final ConversationEntity conversation;
+
+  const ChatListConversationUpdated({
+    required this.conversation,
+  });
+
+  @override
+  List<Object?> get props => [conversation];
+}

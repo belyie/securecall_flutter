@@ -71,15 +71,30 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     ChatMessagesLoadRequested event,
     Emitter<ChatState> emit,
   ) async {
-    _currentPeerId = event.peerId;
-    emit(const ChatState.loading());
+    // If loading older messages (lazy loading), keep current state
+    final isLazyLoading = event.before != null;
+    
+    if (!isLazyLoading) {
+      _currentPeerId = event.peerId;
+      emit(const ChatState.loading());
+    }
 
     try {
-      // Load messages from server
-      final messagesData = await _messageDataSource.getMessages(event.peerId);
+      // Convert before DateTime to Unix timestamp for API
+      int? beforeTimestamp;
+      if (event.before != null) {
+        beforeTimestamp = event.before!.millisecondsSinceEpoch ~/ 1000;
+      }
+      
+      // Load messages from server (server returns DESC - newest first)
+      final messagesData = await _messageDataSource.getMessages(
+        event.peerId,
+        limit: 50,
+        before: beforeTimestamp,
+      );
       
       // Convert to ChatMessage list
-      final messages = messagesData.map((json) {
+      final newMessages = messagesData.map((json) {
         final senderId = json['sender_id'] as String? ?? json['senderId'] as String? ?? '';
         final isMe = _currentUserId != null && senderId == _currentUserId;
         
@@ -99,13 +114,37 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
         );
       }).toList();
       
-      // Sort by timestamp (oldest first)
-      messages.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+      // Server returns messages DESC (newest first), but for chat UI we need:
+      // - Newest messages at the bottom (for initial load)
+      // - Older messages at the top (for lazy loading)
       
-      emit(ChatState.loaded(messages));
+      List<ChatMessage> finalMessages;
+      if (isLazyLoading) {
+        // Lazy loading: prepend older messages to existing list
+        // Server returns DESC, so we reverse to get oldest first, then prepend
+        final reversed = newMessages.reversed.toList();
+        finalMessages = [...reversed, ...state.messages];
+      } else {
+        // Initial load: reverse to get oldest first (newest at bottom)
+        finalMessages = newMessages.reversed.toList();
+      }
+      
+      // Remove duplicates by ID
+      final seenIds = <String>{};
+      finalMessages = finalMessages.where((msg) {
+        if (seenIds.contains(msg.id)) {
+          return false;
+        }
+        seenIds.add(msg.id);
+        return true;
+      }).toList();
+      
+      emit(ChatState.loaded(finalMessages));
     } catch (e) {
       AppLogger.error('Failed to load messages', e);
-      emit(ChatState.error('Не удалось загрузить сообщения: $e'));
+      if (!isLazyLoading) {
+        emit(ChatState.error('Не удалось загрузить сообщения: $e'));
+      }
     }
   }
 
@@ -208,19 +247,42 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
       return;
     }
 
+    final isMe = _currentUserId != null && event.from == _currentUserId;
+    
+    // Don't add own messages received via WebSocket - they're already in the list
+    // (either as optimistic updates or from API response)
+    if (isMe) {
+      return;
+    }
+
+    final messageTimestamp = DateTime.fromMillisecondsSinceEpoch(event.timestamp * 1000);
+    
     // Check if message already exists (avoid duplicates)
+    // Check by ID first
     final messageId = 'ws_${event.timestamp}_${event.from}';
     if (state.messages.any((msg) => msg.id == messageId)) {
       return;
     }
-
-    final isMe = _currentUserId != null && event.from == _currentUserId;
+    
+    // Also check by content and timestamp (within 5 seconds) to catch duplicates
+    // with different IDs (e.g., from different sources)
+    final duplicateExists = state.messages.any((msg) {
+      if (msg.senderId != event.from || msg.content != event.content) {
+        return false;
+      }
+      final timeDiff = (msg.timestamp.difference(messageTimestamp).inSeconds).abs();
+      return timeDiff < 5; // Same message within 5 seconds
+    });
+    
+    if (duplicateExists) {
+      return;
+    }
     
     final message = ChatMessage(
       id: messageId,
       senderId: event.from,
       content: event.content,
-      timestamp: DateTime.fromMillisecondsSinceEpoch(event.timestamp * 1000),
+      timestamp: messageTimestamp,
       isMe: isMe,
       isDelivered: true,
     );

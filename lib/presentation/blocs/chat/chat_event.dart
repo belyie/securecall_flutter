@@ -11,11 +11,15 @@ abstract class ChatEvent extends Equatable {
 /// Load messages for a conversation
 class ChatMessagesLoadRequested extends ChatEvent {
   final String peerId;
+  final DateTime? before; // For lazy loading - load messages before this timestamp
 
-  const ChatMessagesLoadRequested({required this.peerId});
+  const ChatMessagesLoadRequested({
+    required this.peerId,
+    this.before,
+  });
 
   @override
-  List<Object?> get props => [peerId];
+  List<Object?> get props => [peerId, before];
 }
 
 /// Send a message

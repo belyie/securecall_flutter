@@ -25,13 +25,30 @@ class ChatListBloc extends Bloc<ChatListEvent, ChatListState> {
     on<ChatListMessageReceived>(_onMessageReceived);
     on<ChatListMessageSent>(_onMessageSent);
     on<ChatListConversationRead>(_onConversationRead);
+    on<ChatListConversationUpdated>(_onConversationUpdated);
 
     _initSignaling();
   }
 
   void _initSignaling() {
     _signalingSubscription = _signaling.messages.listen((message) {
-      if (message.type == SignalingMessageType.chatMessage) {
+      // Prioritize conversation_updated over chatMessage (more efficient)
+      if (message.type == SignalingMessageType.conversationUpdated) {
+        // Backend sends full conversation model - update list without API call
+        final payload = message.payload;
+        if (payload is Map<String, dynamic>) {
+          try {
+            final conversation = _parseConversationFromPayload(payload);
+            if (conversation != null) {
+              add(ChatListConversationUpdated(conversation: conversation));
+            }
+          } catch (e) {
+            AppLogger.error('Failed to parse conversation_updated payload', e);
+          }
+        }
+      } else if (message.type == SignalingMessageType.chatMessage) {
+        // Fallback: if conversation_updated is not received, update manually
+        // This is less efficient but provides backward compatibility
         final from = message.from;
         final base64Content = (message.payload as Map<String, dynamic>?)?['content'] as String?;
 
@@ -50,6 +67,63 @@ class ChatListBloc extends Bloc<ChatListEvent, ChatListState> {
         add(const ChatListRefreshRequested());
       }
     });
+  }
+
+  /// Parse ConversationEntity from WebSocket payload
+  ConversationEntity? _parseConversationFromPayload(Map<String, dynamic> json) {
+    try {
+      // Decode base64-encoded last message if present
+      String? lastMessage;
+      if (json['last_message'] is String) {
+        lastMessage = _decodeBase64Content(json['last_message'] as String);
+      }
+
+      // Parse timestamps
+      DateTime? lastMessageAt;
+      if (json['last_message_at'] != null) {
+        if (json['last_message_at'] is String) {
+          lastMessageAt = DateTime.parse(json['last_message_at'] as String);
+        } else if (json['last_message_at'] is int) {
+          lastMessageAt = DateTime.fromMillisecondsSinceEpoch((json['last_message_at'] as int) * 1000);
+        }
+      }
+
+      DateTime createdAt;
+      if (json['created_at'] is String) {
+        createdAt = DateTime.parse(json['created_at'] as String);
+      } else if (json['created_at'] is int) {
+        createdAt = DateTime.fromMillisecondsSinceEpoch((json['created_at'] as int) * 1000);
+      } else {
+        createdAt = DateTime.now();
+      }
+
+      DateTime updatedAt;
+      if (json['updated_at'] is String) {
+        updatedAt = DateTime.parse(json['updated_at'] as String);
+      } else if (json['updated_at'] is int) {
+        updatedAt = DateTime.fromMillisecondsSinceEpoch((json['updated_at'] as int) * 1000);
+      } else {
+        updatedAt = DateTime.now();
+      }
+
+      return ConversationEntity(
+        id: json['id'] as String? ?? '',
+        type: json['type'] as String? ?? 'private',
+        name: json['name'] as String?,
+        avatarUrl: json['avatar_url'] as String?,
+        peerId: json['peer_id'] as String?,
+        peerName: json['peer_name'] as String?,
+        peerUsername: json['peer_username'] as String?,
+        lastMessage: lastMessage,
+        lastMessageAt: lastMessageAt,
+        unreadCount: (json['unread_count'] as int?) ?? 0,
+        createdAt: createdAt,
+        updatedAt: updatedAt,
+      );
+    } catch (e) {
+      AppLogger.error('Failed to parse conversation from payload', e);
+      return null;
+    }
   }
 
   /// Decode base64-encoded content
@@ -198,6 +272,34 @@ class ChatListBloc extends Bloc<ChatListEvent, ChatListState> {
         createdAt: existing.createdAt,
         updatedAt: existing.updatedAt,
       );
+    }
+
+    emit(ChatListState.loaded(conversations));
+  }
+
+  void _onConversationUpdated(
+    ChatListConversationUpdated event,
+    Emitter<ChatListState> emit,
+  ) {
+    final conversations = List<ConversationEntity>.from(state.conversations);
+    
+    // Find existing conversation by id or peer_id
+    final index = conversations.indexWhere(
+      (c) => c.id == event.conversation.id || 
+             (c.peerId != null && event.conversation.peerId != null && 
+              c.peerId == event.conversation.peerId),
+    );
+
+    if (index >= 0) {
+      // Update existing conversation
+      conversations[index] = event.conversation;
+      
+      // Move to top
+      final updated = conversations.removeAt(index);
+      conversations.insert(0, updated);
+    } else {
+      // New conversation - add to top
+      conversations.insert(0, event.conversation);
     }
 
     emit(ChatListState.loaded(conversations));

@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/network/signaling_client.dart';
 import '../../../core/utils/error_formatter.dart';
 import '../../../core/utils/logger.dart';
+import '../../../data/models/contact_model.dart';
 import '../../../domain/entities/contact_entity.dart';
 import '../../../domain/usecases/contact/add_contact_usecase.dart';
 import '../../../domain/usecases/contact/get_contacts_usecase.dart';
@@ -32,15 +33,44 @@ class ContactsBloc extends Bloc<ContactsEvent, ContactsState> {
     on<ContactAddRequested>(_onAddRequested);
     on<ContactRemoveRequested>(_onRemoveRequested);
     on<ContactsRefreshRequested>(_onRefreshRequested);
+    on<ContactUpdatedReceived>(_onContactUpdated);
     _initSignaling();
   }
 
   void _initSignaling() {
     _signalingSubscription = _signaling.messages.listen((message) {
-      if (message.type == SignalingMessageType.contactAdded) {
+      // Prioritize contact_updated over contact_added (more efficient)
+      if (message.type == SignalingMessageType.contactUpdated) {
+        // Backend sends full contact model - update list without API call
+        final payload = message.payload;
+        if (payload is Map<String, dynamic>) {
+          try {
+            final contact = _parseContactFromPayload(payload);
+            if (contact != null) {
+              add(ContactUpdatedReceived(contact: contact));
+            }
+          } catch (e) {
+            AppLogger.error('Failed to parse contact_updated payload', e);
+          }
+        }
+      } else if (message.type == SignalingMessageType.contactAdded) {
+        // Fallback: if contact_updated is not received, refresh manually
+        // This is less efficient but provides backward compatibility
         add(const ContactsRefreshRequested());
       }
     });
+  }
+
+  /// Parse ContactEntity from WebSocket payload
+  ContactEntity? _parseContactFromPayload(Map<String, dynamic> json) {
+    try {
+      // Import ContactModel for parsing
+      final contactModel = ContactModel.fromJson(json);
+      return contactModel;
+    } catch (e) {
+      AppLogger.error('Failed to parse contact from payload', e);
+      return null;
+    }
   }
 
   Future<void> _onLoadRequested(
@@ -212,6 +242,28 @@ class ContactsBloc extends Bloc<ContactsEvent, ContactsState> {
         emit(ContactsState.loaded(state.contacts));
       }
     }
+  }
+
+  void _onContactUpdated(
+    ContactUpdatedReceived event,
+    Emitter<ContactsState> emit,
+  ) {
+    final contacts = List<ContactEntity>.from(state.contacts);
+    
+    // Find existing contact by user id
+    final index = contacts.indexWhere(
+      (c) => c.user.id == event.contact.user.id,
+    );
+
+    if (index >= 0) {
+      // Update existing contact
+      contacts[index] = event.contact;
+    } else {
+      // New contact - add to list
+      contacts.add(event.contact);
+    }
+
+    emit(ContactsState.loaded(contacts));
   }
 
   @override

@@ -37,3 +37,15 @@ class ContactRemoveRequested extends ContactsEvent {
 class ContactsRefreshRequested extends ContactsEvent {
   const ContactsRefreshRequested();
 }
+
+/// Event when contact is updated via WebSocket (full contact model)
+class ContactUpdatedReceived extends ContactsEvent {
+  final ContactEntity contact;
+
+  const ContactUpdatedReceived({
+    required this.contact,
+  });
+
+  @override
+  List<Object?> get props => [contact];
+}

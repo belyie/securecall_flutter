@@ -23,8 +23,12 @@ enum SignalingMessageType {
   typing,
   /// Backend may send when another user adds you as contact. Client refreshes contacts.
   contactAdded,
+  /// Backend sends full contact model when a contact is added. Client updates contact list without API call.
+  contactUpdated,
   /// Backend may send when a new conversation exists (e.g. someone messaged you). Client refreshes chat list.
   conversationCreated,
+  /// Backend sends full conversation model when a new message arrives. Client updates chat list without API call.
+  conversationUpdated,
   error,
 }
 
@@ -83,7 +87,9 @@ class SignalingMessage {
       case 'read': return SignalingMessageType.read;
       case 'typing': return SignalingMessageType.typing;
       case 'contact_added': return SignalingMessageType.contactAdded;
+      case 'contact_updated': return SignalingMessageType.contactUpdated;
       case 'conversation_created': return SignalingMessageType.conversationCreated;
+      case 'conversation_updated': return SignalingMessageType.conversationUpdated;
       case 'error': return SignalingMessageType.error;
       default: return SignalingMessageType.error;
     }
@@ -109,7 +115,9 @@ class SignalingMessage {
       case SignalingMessageType.read: return 'read';
       case SignalingMessageType.typing: return 'typing';
       case SignalingMessageType.contactAdded: return 'contact_added';
+      case SignalingMessageType.contactUpdated: return 'contact_updated';
       case SignalingMessageType.conversationCreated: return 'conversation_created';
+      case SignalingMessageType.conversationUpdated: return 'conversation_updated';
       case SignalingMessageType.error: return 'error';
     }
   }
@@ -159,9 +167,38 @@ class SignalingClient {
 
   void _onMessage(dynamic data) {
     try {
-      final json = jsonDecode(data as String) as Map<String, dynamic>;
-      final message = SignalingMessage.fromJson(json);
-      _messageController.add(message);
+      final dataString = data as String;
+      
+      // Server may send multiple JSON objects separated by newlines in one frame
+      // Split by newline and parse each JSON object separately
+      final lines = dataString.split('\n');
+      
+      // If only one line (or no newlines), try parsing as single JSON first
+      if (lines.length == 1) {
+        try {
+          final json = jsonDecode(dataString.trim()) as Map<String, dynamic>;
+          final message = SignalingMessage.fromJson(json);
+          _messageController.add(message);
+          return;
+        } catch (e) {
+          AppLogger.error('Failed to parse signaling message as single JSON', e);
+          return;
+        }
+      }
+      
+      // Multiple lines - parse each line separately
+      for (final line in lines) {
+        final trimmedLine = line.trim();
+        if (trimmedLine.isEmpty) continue;
+        
+        try {
+          final json = jsonDecode(trimmedLine) as Map<String, dynamic>;
+          final message = SignalingMessage.fromJson(json);
+          _messageController.add(message);
+        } catch (e) {
+          AppLogger.warning('Failed to parse signaling message line: $trimmedLine', e);
+        }
+      }
     } catch (e) {
       AppLogger.error('Failed to parse signaling message', e);
     }
