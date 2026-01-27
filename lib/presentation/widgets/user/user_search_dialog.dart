@@ -127,9 +127,8 @@ class _UserSearchDialogState extends State<UserSearchDialog> {
                               subtitle: Text('@${user.username}'),
                               trailing: const Icon(Icons.arrow_forward_ios, size: 16),
                               onTap: () {
-                                // При нажатии на профиль открываем чат
                                 widget.onUserSelected(user);
-                                Navigator.of(context).pop();
+                                // Caller is responsible for closing the dialog (e.g. Navigator.pop).
                               },
                             );
                           },

@@ -21,6 +21,10 @@ enum SignalingMessageType {
   delivered,
   read,
   typing,
+  /// Backend may send when another user adds you as contact. Client refreshes contacts.
+  contactAdded,
+  /// Backend may send when a new conversation exists (e.g. someone messaged you). Client refreshes chat list.
+  conversationCreated,
   error,
 }
 
@@ -78,6 +82,8 @@ class SignalingMessage {
       case 'delivered': return SignalingMessageType.delivered;
       case 'read': return SignalingMessageType.read;
       case 'typing': return SignalingMessageType.typing;
+      case 'contact_added': return SignalingMessageType.contactAdded;
+      case 'conversation_created': return SignalingMessageType.conversationCreated;
       case 'error': return SignalingMessageType.error;
       default: return SignalingMessageType.error;
     }
@@ -102,6 +108,8 @@ class SignalingMessage {
       case SignalingMessageType.delivered: return 'delivered';
       case SignalingMessageType.read: return 'read';
       case SignalingMessageType.typing: return 'typing';
+      case SignalingMessageType.contactAdded: return 'contact_added';
+      case SignalingMessageType.conversationCreated: return 'conversation_created';
       case SignalingMessageType.error: return 'error';
     }
   }

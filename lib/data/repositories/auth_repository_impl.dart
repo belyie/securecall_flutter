@@ -7,6 +7,7 @@ import '../../domain/repositories/auth_repository.dart';
 import '../datasources/local/secure_storage_service.dart';
 import '../datasources/remote/auth_remote_datasource.dart';
 import '../datasources/remote/dio_client.dart';
+import '../../features/call/call_manager.dart';
 
 /// Auth repository implementation
 class AuthRepositoryImpl implements AuthRepository {
@@ -88,6 +89,7 @@ class AuthRepositoryImpl implements AuthRepository {
       await secureStorage.clearAuth();
     }
     dioClient.clearToken();
+    CallManager.instance.clearAuthToken();
   }
 
   @override

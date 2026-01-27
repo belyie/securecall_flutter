@@ -62,10 +62,11 @@ Future<void> initDependencies() async {
   final tokenManager = sl<TokenManager>();
   await tokenManager.initialize();
   
-  // Set token in DioClient after initialization
+  // Set token in DioClient and CallManager after initialization
   if (tokenManager.accessToken != null) {
     final dioClient = sl<DioClient>();
     dioClient.setToken(tokenManager.accessToken);
+    CallManager.instance.setAuthToken(tokenManager.accessToken);
   }
 }
 
@@ -125,10 +126,11 @@ void _initTokenManager() {
   final dioClient = sl<DioClient>();
   final tokenManager = sl<TokenManager>();
   
-  // Set up token update callback to sync with DioClient
+  // Set up token update callback to sync with DioClient and CallManager
   tokenManager.onTokenUpdated = (token) {
     dioClient.setToken(token);
-    AppLogger.debug('Token synced to DioClient');
+    CallManager.instance.setAuthToken(token);
+    AppLogger.debug('Token synced to DioClient and CallManager');
   };
   
   dioClient.setTokenManager(tokenManager);
@@ -227,6 +229,7 @@ void _initBlocs() {
       getContactsUseCase: sl(),
       addContactUseCase: sl(),
       removeContactUseCase: sl(),
+      signaling: sl<SignalingClient>(),
     ),
   );
 }

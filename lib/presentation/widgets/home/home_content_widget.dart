@@ -8,6 +8,7 @@ import '../../blocs/auth/auth_event.dart';
 import '../../blocs/call/call_bloc.dart';
 import '../../blocs/call/call_state.dart';
 import '../../blocs/chat_list/chat_list_bloc.dart';
+import '../../blocs/chat_list/chat_list_event.dart';
 import '../../blocs/contacts/contacts_bloc.dart';
 import '../../blocs/contacts/contacts_event.dart';
 import '../../screens/chat/chat_screen_providers.dart';
@@ -86,9 +87,19 @@ class _HomeContentStatefulState extends State<_HomeContentStateful> {
   }
 
   void _onDestinationSelected(int index) {
+    final previousIndex = _selectedIndex;
     setState(() {
       _selectedIndex = index;
     });
+    // Refresh when switching *to* Chats or Contacts so the user sees new
+    // contacts/chats (e.g. someone added them or started a dialog).
+    if (index != previousIndex) {
+      if (index == 0) {
+        _chatListBloc.add(const ChatListRefreshRequested());
+      } else if (index == 2) {
+        _contactsBloc.add(const ContactsRefreshRequested());
+      }
+    }
   }
 
   @override

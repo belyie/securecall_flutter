@@ -187,8 +187,13 @@ class CallManager {
   }
   
   /// Set auth token for ICE server requests
-  void setAuthToken(String token) {
+  void setAuthToken(String? token) {
     _authToken = token;
+  }
+
+  /// Clear auth token (e.g. on logout)
+  void clearAuthToken() {
+    _authToken = null;
   }
   
   // Public streams
@@ -512,7 +517,11 @@ class CallManager {
   }
   
   // Private methods
-  
+
+  /// Initializes local audio/video via getUserMedia.
+  /// Note: On iOS you may see console warnings from Apple's AVFoundation
+  /// (FigCaptureSourceRemote, FigClock, err=-17281). These are internal framework
+  /// logs; capture usually works. Ignore them unless the call actually fails.
   Future<void> _initializeMedia(bool isVideo) async {
     AppLogger.info('Initializing media: audio=true, video=$isVideo');
     
@@ -543,8 +552,21 @@ class CallManager {
   }
   
   Future<List<Map<String, dynamic>>> _fetchIceServers() async {
+    const fallbackStun = [
+      {'urls': 'stun:stun.l.google.com:19302'},
+      {'urls': 'stun:stun1.l.google.com:19302'},
+    ];
+
+    if (_authToken == null || _authToken!.isEmpty) {
+      AppLogger.debug(
+        'ICE: no auth token, using public STUN (stun.l.google.com). '
+        'Configure /api/v1/ice-servers and ensure token sync for TURN.',
+      );
+      return fallbackStun;
+    }
+
     AppLogger.info('Fetching ICE servers from ${AppConstants.iceServersUrl}');
-    
+
     try {
       final response = await http.get(
         Uri.parse(AppConstants.iceServersUrl),
@@ -553,23 +575,25 @@ class CallManager {
           'Content-Type': 'application/json',
         },
       ).timeout(const Duration(seconds: 10));
-      
+
       if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final servers = data['ice_servers'] as List<dynamic>;
-        final iceServers = servers.cast<Map<String, dynamic>>();
-        AppLogger.info('ICE servers fetched successfully: ${iceServers.length} servers');
-        return iceServers;
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final raw = data['ice_servers'];
+        if (raw is List && raw.isNotEmpty) {
+          final iceServers = raw.cast<Map<String, dynamic>>();
+          AppLogger.info('ICE servers fetched: ${iceServers.length} from API');
+          return iceServers;
+        }
       }
+      final reason = response.statusCode > 0
+          ? 'HTTP ${response.statusCode}'
+          : 'invalid response';
+      AppLogger.debug('ICE: API unavailable ($reason), using public STUN');
+      return fallbackStun;
     } catch (e) {
-      AppLogger.error('Failed to fetch ICE servers', e);
+      AppLogger.debug('ICE: fetch failed ($e), using public STUN');
+      return fallbackStun;
     }
-    
-    AppLogger.warning('Using fallback STUN servers');
-    return [
-      {'urls': AppConstants.stunServer},
-      {'urls': 'stun:stun.l.google.com:19302'},
-    ];
   }
   
   Future<void> _createPeerConnection() async {

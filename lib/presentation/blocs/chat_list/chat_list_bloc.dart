@@ -34,18 +34,20 @@ class ChatListBloc extends Bloc<ChatListEvent, ChatListState> {
       if (message.type == SignalingMessageType.chatMessage) {
         final from = message.from;
         final base64Content = (message.payload as Map<String, dynamic>?)?['content'] as String?;
-        
+
         if (from != null && base64Content != null) {
-          // Decode base64-encoded content
           final decodedContent = _decodeBase64Content(base64Content);
-          
+
           add(ChatListMessageReceived(
-            conversationId: from, // For now, use peer ID as conversation ID
+            conversationId: from,
             peerId: from,
             message: decodedContent,
             timestamp: DateTime.fromMillisecondsSinceEpoch(message.timestamp * 1000),
           ));
         }
+      } else if (message.type == SignalingMessageType.conversationCreated) {
+        // Backend notifies new dialog (e.g. someone messaged you). Refresh list.
+        add(const ChatListRefreshRequested());
       }
     });
   }

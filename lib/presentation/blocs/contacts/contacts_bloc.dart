@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../core/network/signaling_client.dart';
 import '../../../core/utils/error_formatter.dart';
 import '../../../core/utils/logger.dart';
 import '../../../domain/entities/contact_entity.dart';
@@ -13,19 +15,32 @@ class ContactsBloc extends Bloc<ContactsEvent, ContactsState> {
   final GetContactsUseCase _getContactsUseCase;
   final AddContactUseCase _addContactUseCase;
   final RemoveContactUseCase _removeContactUseCase;
+  final SignalingClient _signaling;
+  StreamSubscription<SignalingMessage>? _signalingSubscription;
 
   ContactsBloc({
     required GetContactsUseCase getContactsUseCase,
     required AddContactUseCase addContactUseCase,
     required RemoveContactUseCase removeContactUseCase,
+    required SignalingClient signaling,
   })  : _getContactsUseCase = getContactsUseCase,
         _addContactUseCase = addContactUseCase,
         _removeContactUseCase = removeContactUseCase,
+        _signaling = signaling,
         super(const ContactsState.initial()) {
     on<ContactsLoadRequested>(_onLoadRequested);
     on<ContactAddRequested>(_onAddRequested);
     on<ContactRemoveRequested>(_onRemoveRequested);
     on<ContactsRefreshRequested>(_onRefreshRequested);
+    _initSignaling();
+  }
+
+  void _initSignaling() {
+    _signalingSubscription = _signaling.messages.listen((message) {
+      if (message.type == SignalingMessageType.contactAdded) {
+        add(const ContactsRefreshRequested());
+      }
+    });
   }
 
   Future<void> _onLoadRequested(
@@ -197,5 +212,11 @@ class ContactsBloc extends Bloc<ContactsEvent, ContactsState> {
         emit(ContactsState.loaded(state.contacts));
       }
     }
+  }
+
+  @override
+  Future<void> close() {
+    _signalingSubscription?.cancel();
+    return super.close();
   }
 }
