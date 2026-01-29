@@ -12,6 +12,12 @@ abstract class MessageRemoteDataSource {
   
   /// Send a message to a peer
   Future<Map<String, dynamic>> sendMessage(String peerId, String content);
+  
+  /// Mark all messages from a peer as read
+  Future<void> markConversationAsRead(String peerId);
+
+  /// Get call history for the current user
+  Future<List<Map<String, dynamic>>> getCallHistory({int limit = 50});
 }
 
 /// Message remote data source implementation
@@ -108,6 +114,38 @@ class MessageRemoteDataSourceImpl implements MessageRemoteDataSource {
       }
 
       return response.data!;
+    } on AppException {
+      rethrow;
+    } catch (e) {
+      throw ServerException(message: e.toString());
+    }
+  }
+
+  @override
+  Future<void> markConversationAsRead(String peerId) async {
+    try {
+      await _dioClient.put<Map<String, dynamic>>(
+        '/api/v1/messages/conversation/$peerId/read',
+      );
+    } on AppException {
+      rethrow;
+    } catch (e) {
+      throw ServerException(message: e.toString());
+    }
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getCallHistory({int limit = 50}) async {
+    try {
+      final response = await _dioClient.get<Map<String, dynamic>>(
+        '/api/v1/calls',
+        queryParameters: {'limit': limit},
+      );
+      final callsData = response.data?['calls'] as List<dynamic>?;
+      if (callsData == null) return [];
+      return callsData
+          .map((e) => Map<String, dynamic>.from(e as Map<String, dynamic>))
+          .toList();
     } on AppException {
       rethrow;
     } catch (e) {

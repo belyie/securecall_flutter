@@ -12,6 +12,8 @@ import '../../blocs/chat_list/chat_list_event.dart';
 import '../../blocs/contacts/contacts_bloc.dart';
 import '../../blocs/contacts/contacts_event.dart';
 import '../../screens/chat/chat_screen_providers.dart';
+import '../../blocs/calls/calls_bloc.dart';
+import '../../blocs/calls/calls_event.dart';
 import '../home/calls_tab_content.dart';
 import '../home/chats_tab_content.dart';
 import '../home/contacts_tab_content.dart';
@@ -36,15 +38,10 @@ class HomeContentWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiBlocProvider(
       providers: [
-        BlocProvider(
-          create: (_) => di.sl<CallBloc>(),
-        ),
-        BlocProvider(
-          create: (_) => di.sl<ChatListBloc>(),
-        ),
-        BlocProvider(
-          create: (_) => di.sl<ContactsBloc>(),
-        ),
+        BlocProvider(create: (_) => di.sl<CallBloc>()),
+        BlocProvider(create: (_) => di.sl<ChatListBloc>()),
+        BlocProvider(create: (_) => di.sl<CallsBloc>()),
+        BlocProvider(create: (_) => di.sl<ContactsBloc>()),
       ],
       child: BlocListener<CallBloc, CallState>(
         listener: (context, state) {
@@ -73,10 +70,10 @@ class _HomeContentStateful extends StatefulWidget {
 class _HomeContentStatefulState extends State<_HomeContentStateful> {
   int _selectedIndex = 0;
   
-  // Cache bloc instances for performance
   late final ChatListBloc _chatListBloc;
   late final AuthBloc _authBloc;
   late final ContactsBloc _contactsBloc;
+  late final CallsBloc _callsBloc;
 
   @override
   void didChangeDependencies() {
@@ -84,21 +81,19 @@ class _HomeContentStatefulState extends State<_HomeContentStateful> {
     _chatListBloc = context.read<ChatListBloc>();
     _authBloc = context.read<AuthBloc>();
     _contactsBloc = context.read<ContactsBloc>();
+    _callsBloc = context.read<CallsBloc>();
   }
 
   void _onDestinationSelected(int index) {
     final previousIndex = _selectedIndex;
-    setState(() {
-      _selectedIndex = index;
-    });
-    // Refresh when switching *to* Chats or Contacts so the user sees new
-    // contacts/chats (e.g. someone added them or started a dialog).
-    if (index != previousIndex) {
-      if (index == 0) {
-        _chatListBloc.add(const ChatListRefreshRequested());
-      } else if (index == 2) {
-        _contactsBloc.add(const ContactsRefreshRequested());
-      }
+    setState(() => _selectedIndex = index);
+    if (index == previousIndex) return;
+    if (index == 0) {
+      _chatListBloc.add(const ChatListRefreshRequested());
+    } else if (index == 1) {
+      _callsBloc.add(const CallsLoadRequested());
+    } else if (index == 2) {
+      _contactsBloc.add(const ContactsRefreshRequested());
     }
   }
 

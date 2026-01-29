@@ -52,14 +52,18 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _scrollToBottom() {
+    // Wait for list to layout (two frames) so maxScrollExtent is correct
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scrollController.hasClients) {
+          final maxExtent = _scrollController.position.maxScrollExtent;
+          _scrollController.animateTo(
+            maxExtent,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOut,
+          );
+        }
+      });
     });
   }
 
@@ -151,11 +155,14 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
             ],
           ),
-          body: Column(
-            children: [
-              // Messages list
-              Expanded(
-                child: state.status == ChatStatus.loading
+          body: GestureDetector(
+            onTap: () => FocusScope.of(context).unfocus(),
+            behavior: HitTestBehavior.opaque,
+            child: Column(
+              children: [
+                // Messages list
+                Expanded(
+                  child: state.status == ChatStatus.loading
                     ? const Center(child: CircularProgressIndicator())
                     : state.messages.isEmpty
                         ? const _EmptyState()
@@ -192,11 +199,12 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ),
               // Input field
-              _InputField(
-                messageController: _messageController,
-                onSendMessage: () => _sendMessage(chatBloc),
-              ),
-            ],
+                _InputField(
+                  messageController: _messageController,
+                  onSendMessage: () => _sendMessage(chatBloc),
+                ),
+              ],
+            ),
           ),
         );
         },

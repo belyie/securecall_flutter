@@ -8,8 +8,10 @@ import '../../data/datasources/remote/message_remote_datasource.dart';
 import '../../data/datasources/remote/contact_remote_datasource.dart';
 import '../../data/repositories/auth_repository_impl.dart';
 import '../../data/repositories/contact_repository_impl.dart';
+import '../../data/repositories/message_repository_impl.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../../domain/repositories/contact_repository.dart';
+import '../../domain/repositories/message_repository.dart';
 import '../../domain/usecases/auth/login_usecase.dart';
 import '../../domain/usecases/auth/register_usecase.dart';
 import '../../domain/usecases/auth/logout_usecase.dart';
@@ -17,10 +19,16 @@ import '../../domain/usecases/auth/get_current_user_usecase.dart';
 import '../../domain/usecases/contact/get_contacts_usecase.dart';
 import '../../domain/usecases/contact/add_contact_usecase.dart';
 import '../../domain/usecases/contact/remove_contact_usecase.dart';
+import '../../domain/usecases/message/get_messages_usecase.dart';
+import '../../domain/usecases/message/send_message_usecase.dart';
+import '../../domain/usecases/message/mark_conversation_as_read_usecase.dart';
+import '../../domain/usecases/message/get_conversation_list_usecase.dart';
+import '../../domain/usecases/message/get_call_history_usecase.dart';
 import '../../presentation/blocs/auth/auth_bloc.dart';
 import '../../presentation/blocs/auth/auth_event.dart';
 import '../../presentation/blocs/call/call_bloc.dart';
 import '../../presentation/blocs/chat_list/chat_list_bloc.dart';
+import '../../presentation/blocs/calls/calls_bloc.dart';
 import '../../presentation/blocs/user/user_bloc.dart';
 import '../../presentation/blocs/contacts/contacts_bloc.dart';
 import '../auth/token_manager.dart';
@@ -176,6 +184,10 @@ void _initRepositories() {
       remoteDataSource: sl(),
     ),
   );
+
+  sl.registerLazySingleton<MessageRepository>(
+    () => MessageRepositoryImpl(sl<MessageRemoteDataSource>()),
+  );
 }
 
 void _initUseCases() {
@@ -189,6 +201,13 @@ void _initUseCases() {
   sl.registerLazySingleton(() => GetContactsUseCase(sl()));
   sl.registerLazySingleton(() => AddContactUseCase(sl()));
   sl.registerLazySingleton(() => RemoveContactUseCase(sl()));
+
+  // Message use cases
+  sl.registerLazySingleton(() => GetMessagesUseCase(sl()));
+  sl.registerLazySingleton(() => SendMessageUseCase(sl()));
+  sl.registerLazySingleton(() => MarkConversationAsReadUseCase(sl()));
+  sl.registerLazySingleton(() => GetConversationListUseCase(sl()));
+  sl.registerLazySingleton(() => GetCallHistoryUseCase(sl()));
 }
 
 void _initBlocs() {
@@ -219,9 +238,14 @@ void _initBlocs() {
   // ChatListBloc as singleton for global access
   sl.registerLazySingleton(
     () => ChatListBloc(
-      messageDataSource: sl(),
+      getConversationListUseCase: sl(),
       signaling: sl(),
     ),
+  );
+
+  // CallsBloc - created per tab, uses GetCallHistoryUseCase
+  sl.registerFactory(
+    () => CallsBloc(getCallHistoryUseCase: sl()),
   );
 
   sl.registerFactory(

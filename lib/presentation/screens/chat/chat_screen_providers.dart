@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/di/injection_container.dart' as di;
 import '../../../core/network/signaling_client.dart';
-import '../../../data/datasources/remote/message_remote_datasource.dart';
 import '../../../domain/entities/conversation_entity.dart';
+import '../../../domain/usecases/message/get_messages_usecase.dart';
+import '../../../domain/usecases/message/send_message_usecase.dart';
+import '../../../domain/usecases/message/mark_conversation_as_read_usecase.dart';
 import '../../blocs/call/call_bloc.dart';
 import '../../blocs/chat/chat_bloc.dart';
 import '../../blocs/chat/chat_event.dart';
@@ -31,8 +33,10 @@ class ChatScreenProviders extends StatelessWidget {
         BlocProvider<ChatBloc>(
           create: (_) {
             final chatBloc = ChatBloc(
+              getMessagesUseCase: di.sl<GetMessagesUseCase>(),
+              sendMessageUseCase: di.sl<SendMessageUseCase>(),
+              markConversationAsReadUseCase: di.sl<MarkConversationAsReadUseCase>(),
               signaling: di.sl<SignalingClient>(),
-              messageDataSource: di.sl<MessageRemoteDataSource>(),
               currentUserId: currentUserId,
               onMessageSent: (peerId, message, timestamp) {
                 chatListBloc.add(
@@ -43,8 +47,11 @@ class ChatScreenProviders extends StatelessWidget {
                   ),
                 );
               },
+              onConversationMarkedAsRead: (peerId) {
+                chatListBloc.add(ChatListConversationRead(conversationId: peerId));
+              },
             );
-            // Load messages when bloc is created
+            // Load messages (mark as read is done inside bloc after load)
             chatBloc.add(ChatMessagesLoadRequested(peerId: conversation.peerId!));
             return chatBloc;
           },

@@ -2,22 +2,23 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/network/signaling_client.dart';
+import '../../../core/utils/error_formatter.dart';
 import '../../../core/utils/logger.dart';
-import '../../../data/datasources/remote/message_remote_datasource.dart';
 import '../../../domain/entities/conversation_entity.dart';
+import '../../../domain/usecases/message/get_conversation_list_usecase.dart';
 import 'chat_list_event.dart';
 import 'chat_list_state.dart';
 
-/// BLoC for managing chat list
+/// BLoC for chat list - depends only on use case and signaling (SRP, DIP)
 class ChatListBloc extends Bloc<ChatListEvent, ChatListState> {
-  final MessageRemoteDataSource _messageDataSource;
+  final GetConversationListUseCase _getConversationListUseCase;
   final SignalingClient _signaling;
   StreamSubscription? _signalingSubscription;
 
   ChatListBloc({
-    required MessageRemoteDataSource messageDataSource,
+    required GetConversationListUseCase getConversationListUseCase,
     required SignalingClient signaling,
-  })  : _messageDataSource = messageDataSource,
+  })  : _getConversationListUseCase = getConversationListUseCase,
         _signaling = signaling,
         super(const ChatListState.initial()) {
     on<ChatListLoadRequested>(_onLoadRequested);
@@ -145,27 +146,34 @@ class ChatListBloc extends Bloc<ChatListEvent, ChatListState> {
     Emitter<ChatListState> emit,
   ) async {
     emit(const ChatListState.loading());
-
-    try {
-      final conversations = await _messageDataSource.getConversationList();
-      emit(ChatListState.loaded(conversations));
-    } catch (e) {
-      AppLogger.error('Failed to load chat list', e);
-      emit(ChatListState.error('Не удалось загрузить список чатов: $e'));
-    }
+    final result = await _getConversationListUseCase(const GetConversationListParams(limit: 20));
+    result.fold(
+      (failure) {
+        if (!emit.isDone) {
+          AppLogger.error('Failed to load chat list', failure);
+          emit(ChatListState.error(ErrorFormatter.format(failure.message)));
+        }
+      },
+      (conversations) {
+        if (!emit.isDone) emit(ChatListState.loaded(conversations));
+      },
+    );
   }
 
   Future<void> _onRefreshRequested(
     ChatListRefreshRequested event,
     Emitter<ChatListState> emit,
   ) async {
-    try {
-      final conversations = await _messageDataSource.getConversationList();
-      emit(ChatListState.loaded(conversations));
-    } catch (e) {
-      AppLogger.error('Failed to refresh chat list', e);
-      // Don't emit error on refresh, just log it
-    }
+    final result = await _getConversationListUseCase(const GetConversationListParams(limit: 20));
+    result.fold(
+      (failure) {
+        AppLogger.error('Failed to refresh chat list', failure);
+        if (!emit.isDone) emit(ChatListState.loaded(state.conversations));
+      },
+      (conversations) {
+        if (!emit.isDone) emit(ChatListState.loaded(conversations));
+      },
+    );
   }
 
   void _onMessageReceived(
@@ -254,7 +262,10 @@ class ChatListBloc extends Bloc<ChatListEvent, ChatListState> {
     Emitter<ChatListState> emit,
   ) {
     final conversations = List<ConversationEntity>.from(state.conversations);
-    final index = conversations.indexWhere((c) => c.id == event.conversationId);
+    // Match by conversation id or by peer_id (when opening chat by peer)
+    final index = conversations.indexWhere(
+      (c) => c.id == event.conversationId || c.peerId == event.conversationId,
+    );
 
     if (index >= 0) {
       final existing = conversations[index];

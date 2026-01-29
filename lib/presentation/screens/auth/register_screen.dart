@@ -23,9 +23,11 @@ class RegisterScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocListener<AuthBloc, AuthState>(
       listener: _handleAuthStateChange,
-      child: Scaffold(
-        body: SafeArea(
-          child: SingleChildScrollView(
+      child: GestureDetector(
+        onTap: () => FocusScope.of(context).unfocus(),
+        child: Scaffold(
+          body: SafeArea(
+            child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -46,6 +48,7 @@ class RegisterScreen extends StatelessWidget {
               ],
             ),
           ),
+        ),
         ),
       ),
     );

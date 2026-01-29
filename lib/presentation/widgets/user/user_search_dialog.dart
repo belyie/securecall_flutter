@@ -34,15 +34,18 @@ class _UserSearchDialogState extends State<UserSearchDialog> {
       create: (_) => di.sl<UserBloc>(),
       child: Builder(
         builder: (blocContext) {
-          return Dialog(
-            child: Container(
-              width: MediaQuery.of(context).size.width * 0.9,
-              height: MediaQuery.of(context).size.height * 0.7,
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  // Search field
-                  TextField(
+          return GestureDetector(
+            onTap: () => FocusScope.of(blocContext).unfocus(),
+            behavior: HitTestBehavior.opaque,
+            child: Dialog(
+              child: Container(
+                width: MediaQuery.of(context).size.width * 0.9,
+                height: MediaQuery.of(context).size.height * 0.7,
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    // Search field
+                    TextField(
                     controller: _searchController,
                     decoration: InputDecoration(
                       hintText: 'Поиск по username...',
@@ -139,7 +142,8 @@ class _UserSearchDialogState extends State<UserSearchDialog> {
                 ],
               ),
             ),
-          );
+          ),
+        );
         },
       ),
     );

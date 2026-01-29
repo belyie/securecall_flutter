@@ -11,8 +11,8 @@ import '../../screens/chat/chat_screen_providers.dart';
 import '../common/empty_state.dart';
 import '../common/user_avatar.dart';
 
-/// Chats tab content widget
-class ChatsTabContent extends StatefulWidget {
+/// Chats tab content - StatelessWidget, state only in ChatListBloc (SRP)
+class ChatsTabContent extends StatelessWidget {
   final VoidCallback? onNewChat;
 
   const ChatsTabContent({
@@ -21,81 +21,43 @@ class ChatsTabContent extends StatefulWidget {
   });
 
   @override
-  State<ChatsTabContent> createState() => _ChatsTabContentState();
-}
-
-class _ChatsTabContentState extends State<ChatsTabContent> {
-  late final ChatListBloc _chatListBloc;
-  late final AuthBloc _authBloc;
-  bool _hasLoaded = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // Cache bloc instances once
-    _chatListBloc = context.read<ChatListBloc>();
-    _authBloc = context.read<AuthBloc>();
-    
-    // Auto-load on first build
-    if (!_hasLoaded) {
-      _hasLoaded = true;
-      _chatListBloc.add(const ChatListLoadRequested());
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
     return BlocBuilder<ChatListBloc, ChatListState>(
-      bloc: _chatListBloc,
       builder: (context, state) {
-        if (state.status == ChatListStatus.initial ||
-            state.status == ChatListStatus.loading) {
+        if (state.status == ChatListStatus.initial) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted) {
+              context.read<ChatListBloc>().add(const ChatListLoadRequested());
+            }
+          });
           return const Center(child: CircularProgressIndicator());
         }
-
+        if (state.status == ChatListStatus.loading) {
+          return const Center(child: CircularProgressIndicator());
+        }
         if (state.status == ChatListStatus.error) {
-          return Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.error_outline,
-                  size: 48,
-                  color: Colors.red[300],
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  state.errorMessage ?? 'Ошибка загрузки',
-                  style: TextStyle(color: Colors.red[300]),
-                ),
-                const SizedBox(height: 16),
-                ElevatedButton(
-                  onPressed: () => _chatListBloc.add(const ChatListLoadRequested()),
-                  child: const Text('Повторить'),
-                ),
-              ],
-            ),
+          return _ChatsErrorView(
+            message: state.errorMessage ?? 'Ошибка загрузки',
+            onRetry: () => context.read<ChatListBloc>().add(const ChatListLoadRequested()),
           );
         }
-
         if (state.conversations.isEmpty) {
           return EmptyState(
             icon: Icons.chat_bubble_outline,
             title: AppStrings.noChatsTitle,
             subtitle: AppStrings.noChatsSubtitle,
-            action: widget.onNewChat != null
+            action: onNewChat != null
                 ? FilledButton.icon(
-                    onPressed: widget.onNewChat,
+                    onPressed: onNewChat,
                     icon: const Icon(Icons.add),
                     label: const Text(AppStrings.startChat),
                   )
                 : null,
           );
         }
-
         return RefreshIndicator(
           onRefresh: () async {
-            _chatListBloc.add(const ChatListRefreshRequested());
+            context.read<ChatListBloc>().add(const ChatListRefreshRequested());
           },
           child: ListView.builder(
             itemCount: state.conversations.length,
@@ -103,7 +65,7 @@ class _ChatsTabContentState extends State<ChatsTabContent> {
               final conversation = state.conversations[index];
               return _ChatListItem(
                 conversation: conversation,
-                onTap: () => _openChat(conversation),
+                onTap: () => _openChat(context, conversation),
               );
             },
           ),
@@ -112,18 +74,49 @@ class _ChatsTabContentState extends State<ChatsTabContent> {
     );
   }
 
-  void _openChat(ConversationEntity conversation) {
-    if (conversation.peerId == null || conversation.peerName == null) {
-      return;
-    }
-
+  void _openChat(BuildContext context, ConversationEntity conversation) {
+    if (conversation.peerId == null || conversation.peerName == null) return;
+    final chatListBloc = context.read<ChatListBloc>();
+    final currentUserId = context.read<AuthBloc>().state.user?.id;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => ChatScreenProviders(
           conversation: conversation,
-          chatListBloc: _chatListBloc,
-          currentUserId: _authBloc.state.user?.id,
+          chatListBloc: chatListBloc,
+          currentUserId: currentUserId,
         ),
+      ),
+    );
+  }
+}
+
+class _ChatsErrorView extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+
+  const _ChatsErrorView({
+    required this.message,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.error_outline, size: 48, color: Colors.red[300]),
+          const SizedBox(height: 16),
+          Text(
+            message,
+            style: TextStyle(color: Colors.red[300]),
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton(
+            onPressed: onRetry,
+            child: const Text('Повторить'),
+          ),
+        ],
       ),
     );
   }
@@ -204,18 +197,15 @@ class _ChatListItem extends StatelessWidget {
     final difference = now.difference(dateTime);
 
     if (difference.inDays == 0) {
-      // Today - show time
       final hour = dateTime.hour.toString().padLeft(2, '0');
       final minute = dateTime.minute.toString().padLeft(2, '0');
       return '$hour:$minute';
     } else if (difference.inDays == 1) {
       return 'Вчера';
     } else if (difference.inDays < 7) {
-      // This week - show day name
       final days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
       return days[dateTime.weekday - 1];
     } else {
-      // Older - show date
       return '${dateTime.day}/${dateTime.month}';
     }
   }
@@ -232,7 +222,6 @@ class _ChatListItemAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (conversation.isPrivate && conversation.peerName != null) {
-      // Create a temporary user entity for avatar
       final user = UserEntity(
         id: conversation.peerId ?? '',
         username: conversation.peerUsername ?? '',
