@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 class IncomingCallDialog extends StatelessWidget {
   final String callerId;
   final String callerName;
+  final String? callerUsername;
   final bool isVideo;
   final VoidCallback onAccept;
   final VoidCallback onReject;
@@ -13,6 +14,7 @@ class IncomingCallDialog extends StatelessWidget {
     super.key,
     required this.callerId,
     required this.callerName,
+    this.callerUsername,
     required this.isVideo,
     required this.onAccept,
     required this.onReject,
@@ -59,6 +61,17 @@ class IncomingCallDialog extends StatelessWidget {
                 color: Colors.grey[600],
               ),
             ),
+            if (callerUsername != null && callerUsername!.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '@$callerUsername',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Colors.grey[500],
+                  ),
+                ),
+              ),
             const SizedBox(height: 24),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,

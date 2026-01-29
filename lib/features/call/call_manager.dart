@@ -34,6 +34,7 @@ class CallState {
   final CallStatus status;
   final String? peerId;
   final String? peerName;
+  final String? peerUsername;
   final bool isVideo;
   final bool isIncoming;
   final bool isEncrypted;
@@ -49,6 +50,7 @@ class CallState {
     this.status = CallStatus.idle,
     this.peerId,
     this.peerName,
+    this.peerUsername,
     this.isVideo = false,
     this.isIncoming = false,
     this.isEncrypted = false,
@@ -65,6 +67,7 @@ class CallState {
     CallStatus? status,
     String? peerId,
     String? peerName,
+    String? peerUsername,
     bool? isVideo,
     bool? isIncoming,
     bool? isEncrypted,
@@ -80,6 +83,7 @@ class CallState {
       status: status ?? this.status,
       peerId: peerId ?? this.peerId,
       peerName: peerName ?? this.peerName,
+      peerUsername: peerUsername ?? this.peerUsername,
       isVideo: isVideo ?? this.isVideo,
       isIncoming: isIncoming ?? this.isIncoming,
       isEncrypted: isEncrypted ?? this.isEncrypted,
@@ -102,6 +106,7 @@ class CallState {
         other.status == status &&
         other.peerId == peerId &&
         other.peerName == peerName &&
+        other.peerUsername == peerUsername &&
         other.isVideo == isVideo &&
         other.isIncoming == isIncoming &&
         other.isEncrypted == isEncrypted &&
@@ -119,6 +124,7 @@ class CallState {
         status,
         peerId,
         peerName,
+        peerUsername,
         isVideo,
         isIncoming,
         isEncrypted,
@@ -265,11 +271,16 @@ class CallManager {
   Future<void> _handleIncomingCall(SignalingMessage message) async {
     final payload = message.payload as Map<String, dynamic>?;
     final callType = payload?['call_type'] as String? ?? 'video';
+    final callerUsername = payload?['caller_username'] as String?;
+    final displayName = callerUsername?.isNotEmpty == true
+        ? callerUsername!
+        : (message.from);
     
     _setState(_state.copyWith(
       status: CallStatus.ringing,
       peerId: message.from,
-      peerName: message.from, // TODO: Get actual name from contacts
+      peerName: displayName,
+      peerUsername: callerUsername,
       isVideo: callType == 'video',
       isIncoming: true,
     ));

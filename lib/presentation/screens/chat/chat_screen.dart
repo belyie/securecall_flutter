@@ -27,6 +27,7 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  int _previousMessageCount = 0;
 
   @override
   void dispose() {
@@ -51,10 +52,14 @@ class _ChatScreenState extends State<ChatScreen> {
     _scrollToBottom();
   }
 
+  /// Scrolls to the bottom of the message list. Uses a short delay so the
+  /// list has laid out (e.g. after a new message). For lazy-loading older
+  /// messages we only scroll when a new message is added at the end, not when
+  /// messages are prepended.
   void _scrollToBottom() {
-    // Wait for list to layout (two frames) so maxScrollExtent is correct
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future.delayed(const Duration(milliseconds: 100), () {
+        if (!mounted) return;
         if (_scrollController.hasClients) {
           final maxExtent = _scrollController.position.maxScrollExtent;
           _scrollController.animateTo(
@@ -76,10 +81,18 @@ class _ChatScreenState extends State<ChatScreen> {
 
     return BlocListener<ChatBloc, ChatState>(
       listener: (context, state) {
-        // Scroll to bottom when messages are loaded or new message is received
-        if (state.status == ChatStatus.loaded && state.messages.isNotEmpty) {
-          _scrollToBottom();
+        // Scroll to bottom on initial load or when a new incoming message is added at the end.
+        // Do not scroll when we prepend older messages (lazy load).
+        if (state.status != ChatStatus.loaded || state.messages.isEmpty) {
+          _previousMessageCount = state.messages.length;
+          return;
         }
+        final count = state.messages.length;
+        // Initial load, or exactly one new message at the end (incoming) -> scroll. Lazy load adds many at top -> don't scroll.
+        final shouldScroll = _previousMessageCount == 0 ||
+            (count == _previousMessageCount + 1 && !state.messages.last.isMe);
+        _previousMessageCount = count;
+        if (shouldScroll) _scrollToBottom();
       },
       child: BlocBuilder<ChatBloc, ChatState>(
         builder: (context, state) {

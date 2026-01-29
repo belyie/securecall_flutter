@@ -5,12 +5,14 @@ import 'call_manager.dart';
 
 class CallScreen extends StatefulWidget {
   final String peerName;
+  final String? peerUsername;
   final bool isVideo;
   final bool isIncoming;
 
   const CallScreen({
     super.key,
     required this.peerName,
+    this.peerUsername,
     required this.isVideo,
     required this.isIncoming,
   });
@@ -257,6 +259,7 @@ class _CallScreenState extends State<CallScreen> {
                     // Call info - centered vertically
                     _CallInfo(
                       peerName: widget.peerName,
+                      peerUsername: widget.peerUsername,
                       statusText: _getStatusText(state),
                       state: state,
                     ),
@@ -352,11 +355,13 @@ class _CallControls extends StatelessWidget {
 /// Call info widget - displays peer name and status centered
 class _CallInfo extends StatelessWidget {
   final String peerName;
+  final String? peerUsername;
   final String statusText;
   final CallState state;
 
   const _CallInfo({
     required this.peerName,
+    this.peerUsername,
     required this.statusText,
     required this.state,
   });
@@ -391,6 +396,17 @@ class _CallInfo extends StatelessWidget {
           ),
           textAlign: TextAlign.center,
         ),
+        if (peerUsername != null && peerUsername!.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            '@$peerUsername',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.8),
+              fontSize: 16,
+            ),
+            textAlign: TextAlign.center,
+          ),
+        ],
         const SizedBox(height: 8),
         
         // Call status

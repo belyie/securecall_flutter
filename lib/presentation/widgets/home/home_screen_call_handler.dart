@@ -164,6 +164,7 @@ class HomeScreenCallHandler {
       builder: (dialogContext) => IncomingCallDialog(
         callerId: state.peerId!,
         callerName: state.peerName!,
+        callerUsername: state.peerUsername,
         isVideo: state.isVideo,
         onAccept: () {
           Navigator.of(dialogContext).pop();
@@ -184,6 +185,7 @@ class HomeScreenCallHandler {
       MaterialPageRoute(
         builder: (_) => CallScreen(
           peerName: state.peerName!,
+          peerUsername: state.peerUsername,
           isVideo: state.isVideo,
           isIncoming: state.isIncoming,
         ),

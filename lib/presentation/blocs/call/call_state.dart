@@ -5,6 +5,7 @@ class CallState extends Equatable {
   final CallStateStatus status;
   final String? peerId;
   final String? peerName;
+  final String? peerUsername;
   final bool isVideo;
   final bool isIncoming;
   final String? errorMessage;
@@ -14,6 +15,7 @@ class CallState extends Equatable {
     this.status = CallStateStatus.idle,
     this.peerId,
     this.peerName,
+    this.peerUsername,
     this.isVideo = false,
     this.isIncoming = false,
     this.errorMessage,
@@ -26,12 +28,14 @@ class CallState extends Equatable {
   const CallState.ringing({
     required String peerId,
     required String peerName,
+    String? peerUsername,
     required bool isVideo,
     required bool isIncoming,
   }) : this(
           status: CallStateStatus.ringing,
           peerId: peerId,
           peerName: peerName,
+          peerUsername: peerUsername,
           isVideo: isVideo,
           isIncoming: isIncoming,
         );
@@ -39,22 +43,26 @@ class CallState extends Equatable {
   const CallState.connecting({
     required String peerId,
     required String peerName,
+    String? peerUsername,
     required bool isVideo,
   }) : this(
           status: CallStateStatus.connecting,
           peerId: peerId,
           peerName: peerName,
+          peerUsername: peerUsername,
           isVideo: isVideo,
         );
 
   const CallState.connected({
     required String peerId,
     required String peerName,
+    String? peerUsername,
     required bool isVideo,
   }) : this(
           status: CallStateStatus.connected,
           peerId: peerId,
           peerName: peerName,
+          peerUsername: peerUsername,
           isVideo: isVideo,
         );
 
@@ -79,6 +87,7 @@ class CallState extends Equatable {
     CallStateStatus? status,
     String? peerId,
     String? peerName,
+    String? peerUsername,
     bool? isVideo,
     bool? isIncoming,
     String? errorMessage,
@@ -88,6 +97,7 @@ class CallState extends Equatable {
       status: status ?? this.status,
       peerId: peerId ?? this.peerId,
       peerName: peerName ?? this.peerName,
+      peerUsername: peerUsername ?? this.peerUsername,
       isVideo: isVideo ?? this.isVideo,
       isIncoming: isIncoming ?? this.isIncoming,
       errorMessage: errorMessage ?? this.errorMessage,
@@ -100,6 +110,7 @@ class CallState extends Equatable {
         status,
         peerId,
         peerName,
+        peerUsername,
         isVideo,
         isIncoming,
         errorMessage,

@@ -106,6 +106,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
           status: CallStateStatus.requestingPermissions,
           peerId: managerState.peerId,
           peerName: managerState.peerName,
+          peerUsername: managerState.peerUsername,
           isVideo: managerState.isVideo,
           isIncoming: managerState.isIncoming,
         );
@@ -114,6 +115,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
         return CallState.ringing(
           peerId: managerState.peerId ?? '',
           peerName: managerState.peerName ?? '',
+          peerUsername: managerState.peerUsername,
           isVideo: managerState.isVideo,
           isIncoming: managerState.isIncoming,
         );
@@ -123,6 +125,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
           status: CallStateStatus.connecting,
           peerId: managerState.peerId,
           peerName: managerState.peerName,
+          peerUsername: managerState.peerUsername,
           isVideo: managerState.isVideo,
           isIncoming: managerState.isIncoming,
         );
@@ -132,6 +135,7 @@ class CallBloc extends Bloc<CallEvent, CallState> {
           status: CallStateStatus.connected,
           peerId: managerState.peerId,
           peerName: managerState.peerName,
+          peerUsername: managerState.peerUsername,
           isVideo: managerState.isVideo,
           isIncoming: managerState.isIncoming,
         );
