@@ -155,6 +155,9 @@ class CallManager {
   
   // Call duration timer
   Timer? _durationTimer;
+  /// Timeout when stuck in "Connecting" (ICE never reaches Connected).
+  Timer? _connectingTimeoutTimer;
+  static const _connectingTimeoutDuration = Duration(seconds: 20);
   
   // Current state
   CallState _state = CallState.idle;
@@ -638,7 +641,13 @@ class CallManager {
         final raw = data['ice_servers'];
         if (raw is List && raw.isNotEmpty) {
           final iceServers = raw.cast<Map<String, dynamic>>();
-          AppLogger.info('ICE servers fetched: ${iceServers.length} from API');
+          final urls = iceServers.map((s) {
+            final u = s['urls'];
+            if (u is String) return u;
+            if (u is List) return u.join(', ');
+            return '$u';
+          }).toList();
+          AppLogger.info('ICE servers: ${iceServers.length} from API — urls: $urls');
           return iceServers;
         }
       }
@@ -675,22 +684,20 @@ class CallManager {
     });
     
     // Handle remote stream (unified plan: merge all tracks into one stream)
+    // Use createLocalMediaStream + addTrack; remote streams from onTrack don't support addTrack on native.
     _peerConnection?.onTrack = (RTCTrackEvent event) async {
       AppLogger.info('Remote track received: ${event.track.kind}');
-      if (event.streams.isEmpty) {
-        AppLogger.debug('Remote track has no stream, skipping');
-        return;
-      }
       try {
         if (_remoteStream == null) {
-          _remoteStream = event.streams[0];
+          _remoteStream = await createLocalMediaStream('remote');
+          await _remoteStream!.addTrack(event.track);
           _remoteStreamController.add(_remoteStream!);
         } else {
           await _remoteStream!.addTrack(event.track);
           _remoteStreamController.add(_remoteStream!);
         }
       } catch (e) {
-        AppLogger.warning('Failed to merge remote track: $e');
+        AppLogger.warning('Failed to add remote track: $e');
       }
     };
     
@@ -762,8 +769,10 @@ class CallManager {
     switch (peerState) {
       case RTCPeerConnectionState.RTCPeerConnectionStateConnecting:
         _setState(_state.copyWith(status: CallStatus.connecting));
+        _startConnectingTimeout();
         break;
       case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
+        _cancelConnectingTimeout();
         _setState(_state.copyWith(status: CallStatus.connected));
         _startDurationTimer();
         AppLogger.info('Call connected - media is encrypted with DTLS-SRTP');
@@ -772,6 +781,7 @@ class CallManager {
         AppLogger.warning('Peer connection disconnected');
         break;
       case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
+        _cancelConnectingTimeout();
         AppLogger.error('Peer connection failed');
         _setState(_state.copyWith(
           status: CallStatus.failed,
@@ -780,12 +790,31 @@ class CallManager {
         _cleanup();
         break;
       case RTCPeerConnectionState.RTCPeerConnectionStateClosed:
+        _cancelConnectingTimeout();
         _setState(CallState.idle.copyWith(status: CallStatus.ended));
         _cleanup();
         break;
       default:
         break;
     }
+  }
+
+  void _startConnectingTimeout() {
+    _connectingTimeoutTimer?.cancel();
+    _connectingTimeoutTimer = Timer(_connectingTimeoutDuration, () {
+      if (_state.status != CallStatus.connecting) return;
+      AppLogger.warning('Connecting timeout: ICE did not reach Connected in ${_connectingTimeoutDuration.inSeconds}s');
+      _setState(_state.copyWith(
+        status: CallStatus.failed,
+        errorMessage: 'Не удалось установить соединение. Проверьте интернет и TURN‑сервер.',
+      ));
+      _cleanup();
+    });
+  }
+
+  void _cancelConnectingTimeout() {
+    _connectingTimeoutTimer?.cancel();
+    _connectingTimeoutTimer = null;
   }
   
   Future<void> _attemptIceRestart() async {
@@ -864,6 +893,7 @@ class CallManager {
   Future<void> _cleanup() async {
     _durationTimer?.cancel();
     _durationTimer = null;
+    _cancelConnectingTimeout();
     
     _pendingCandidates.clear();
     _remoteDescriptionSet = false;
