@@ -31,6 +31,7 @@ class _CallScreenState extends State<CallScreen> {
   bool _hasLocalStream = false;
   bool _hasRemoteStream = false;
   bool _renderersReady = false;
+  bool _hasPopped = false;
   MediaStream? _pendingLocalStream;
   MediaStream? _pendingRemoteStream;
 
@@ -68,7 +69,10 @@ class _CallScreenState extends State<CallScreen> {
   void _subscribeToStreams() {
     _stateSubscription = _callManager.stateStream.listen((state) {
       if (state.status == CallStatus.ended || state.status == CallStatus.failed) {
-        if (mounted) Navigator.of(context).pop();
+        if (!_hasPopped && mounted) {
+          _hasPopped = true;
+          Navigator.of(context).pop();
+        }
       }
       if (mounted) setState(() {});
     });

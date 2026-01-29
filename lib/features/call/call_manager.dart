@@ -755,6 +755,7 @@ class CallManager {
         _handleIceFailure();
         break;
       case RTCIceConnectionState.RTCIceConnectionStateClosed:
+        if (_state.status == CallStatus.failed) return; // already failed from timeout, skip
         _setState(_state.copyWith(
           iceQuality: IceConnectionQuality.unknown,
           isEncrypted: false,
@@ -791,6 +792,7 @@ class CallManager {
         break;
       case RTCPeerConnectionState.RTCPeerConnectionStateClosed:
         _cancelConnectingTimeout();
+        if (_state.status == CallStatus.failed) return; // already failed from timeout, avoid double cleanup/pop
         _setState(CallState.idle.copyWith(status: CallStatus.ended));
         _cleanup();
         break;
