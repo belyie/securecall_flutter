@@ -269,16 +269,22 @@ class CallManager {
   }
   
   Future<void> _handleIncomingCall(SignalingMessage message) async {
+    final from = message.from ?? '';
+    final isMutualCall = _state.status == CallStatus.ringing &&
+        !_state.isIncoming &&
+        _state.peerId == from;
+    if (isMutualCall) {
+      await _cleanup();
+    }
     final payload = message.payload as Map<String, dynamic>?;
     final callType = payload?['call_type'] as String? ?? 'video';
     final callerUsername = payload?['caller_username'] as String?;
     final displayName = callerUsername?.isNotEmpty == true
         ? callerUsername!
-        : (message.from);
-    
+        : from;
     _setState(_state.copyWith(
       status: CallStatus.ringing,
-      peerId: message.from,
+      peerId: from,
       peerName: displayName,
       peerUsername: callerUsername,
       isVideo: callType == 'video',

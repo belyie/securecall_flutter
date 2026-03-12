@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'call_manager.dart';
+import 'draggable_pip_widget.dart';
 
 class CallScreen extends StatefulWidget {
   final String peerName;
@@ -210,43 +211,8 @@ class _CallScreenState extends State<CallScreen> {
                 ),
               ),
 
-            // Local video (picture-in-picture) - show whenever we have local stream for video calls
             if (showLocalVideo)
-              Positioned(
-                top: MediaQuery.of(context).padding.top + 16,
-                right: 16,
-                child: GestureDetector(
-                  onTap: () {
-                    // Could add tap to switch cameras or expand
-                  },
-                  child: Container(
-                    width: 100,
-                    height: 140,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.3),
-                        width: 2,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.3),
-                          blurRadius: 8,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: RTCVideoView(
-                        _localRenderer,
-                        mirror: true,
-                        objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+              DraggablePipWidget(renderer: _localRenderer),
 
             // Main content overlay - centered
             SafeArea(

@@ -4,6 +4,7 @@ import '../../../features/call/call_screen.dart';
 import '../../blocs/call/call_bloc.dart';
 import '../../blocs/call/call_event.dart';
 import '../../blocs/call/call_state.dart';
+import '../../blocs/call_ui/call_ui_bloc.dart';
 import 'incoming_call_dialog.dart';
 
 /// Handles call state changes and navigation
@@ -183,11 +184,14 @@ class HomeScreenCallHandler {
   static void _navigateToCallScreen(BuildContext context, CallState state) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => CallScreen(
-          peerName: state.peerName!,
-          peerUsername: state.peerUsername,
-          isVideo: state.isVideo,
-          isIncoming: state.isIncoming,
+        builder: (_) => BlocProvider(
+          create: (_) => CallUiBloc(),
+          child: CallScreen(
+            peerName: state.peerName!,
+            peerUsername: state.peerUsername,
+            isVideo: state.isVideo,
+            isIncoming: state.isIncoming,
+          ),
         ),
       ),
     );
