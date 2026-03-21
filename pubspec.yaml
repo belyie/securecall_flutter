@@ -59,7 +59,7 @@ dependencies:
   # Audio
   record: ^6.2.0
   path_provider: ^2.1.0
-  audioplayers: ^6.1.0
+  just_audio: ^0.9.40
   
   # Firebase
   firebase_core: ^4.4.0

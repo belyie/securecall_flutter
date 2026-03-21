@@ -1,7 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 
-import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:just_audio/just_audio.dart';
 
 import '../../../core/utils/logger.dart';
 import '../../../domain/repositories/media_repository.dart';
@@ -45,18 +46,17 @@ class VoicePlaybackError extends VoicePlaybackState {
 class VoicePlaybackCubit extends Cubit<VoicePlaybackState> {
   final MediaRepository _mediaRepository;
   final AudioPlayer _player = AudioPlayer();
+  StreamSubscription<PlaybackEvent>? _eventSub;
   StreamSubscription<PlayerState>? _stateSub;
-  StreamSubscription<Duration>? _positionSub;
-  StreamSubscription<Duration>? _durationSub;
 
   VoicePlaybackCubit(this._mediaRepository) : super(const VoicePlaybackIdle()) {
-    _stateSub = _player.onPlayerStateChanged.listen(_onPlayerStateChanged);
+    _stateSub = _player.playerStateStream.listen(_onPlayerStateChanged);
   }
 
-  void _onPlayerStateChanged(PlayerState state) {
-    if (state == PlayerState.stopped || state == PlayerState.completed) {
-      _positionSub?.cancel();
-      _durationSub?.cancel();
+  void _onPlayerStateChanged(PlayerState playerState) {
+    if (playerState.processingState == ProcessingState.completed ||
+        playerState.processingState == ProcessingState.idle) {
+      _eventSub?.cancel();
       if (this.state is! VoicePlaybackIdle) {
         emit(const VoicePlaybackIdle());
       }
@@ -68,12 +68,14 @@ class VoicePlaybackCubit extends Cubit<VoicePlaybackState> {
   Duration _currentDuration = Duration.zero;
 
   Future<void> play(String messageId, String mediaFileId) async {
-    if (state is VoicePlaybackPlaying && (state as VoicePlaybackPlaying).messageId == messageId) {
-      await _player.resume();
+    if (state is VoicePlaybackPlaying &&
+        (state as VoicePlaybackPlaying).messageId == messageId) {
+      await _player.play();
       return;
     }
-    if (state is VoicePlaybackPaused && (state as VoicePlaybackPaused).messageId == messageId) {
-      await _player.resume();
+    if (state is VoicePlaybackPaused &&
+        (state as VoicePlaybackPaused).messageId == messageId) {
+      await _player.play();
       return;
     }
     await _player.stop();
@@ -88,24 +90,40 @@ class VoicePlaybackCubit extends Cubit<VoicePlaybackState> {
       },
       (localPath) async {
         try {
-          _positionSub?.cancel();
-          _durationSub?.cancel();
+          final file = File(localPath);
+          if (!await file.exists()) {
+            _playingMessageId = null;
+            emit(const VoicePlaybackError('Audio file not found'));
+            return;
+          }
+          if (await file.length() == 0) {
+            _playingMessageId = null;
+            emit(const VoicePlaybackError('Audio file is empty'));
+            return;
+          }
+          _eventSub?.cancel();
           _currentPosition = Duration.zero;
           _currentDuration = Duration.zero;
-          _positionSub = _player.onPositionChanged.listen((d) {
+          _eventSub = _player.playbackEventStream.listen((event) {
             if (_playingMessageId == messageId) {
-              _currentPosition = d;
-              emit(VoicePlaybackPlaying(messageId, d, _currentDuration));
+              _currentPosition = event.updatePosition;
+              _currentDuration = event.duration ?? Duration.zero;
+              if ((event.processingState == ProcessingState.ready ||
+                      event.processingState == ProcessingState.buffering) &&
+                  _player.playing) {
+                emit(VoicePlaybackPlaying(
+                    messageId, _currentPosition, _currentDuration));
+              }
             }
           });
-          _durationSub = _player.onDurationChanged.listen((d) {
-            if (_playingMessageId == messageId) {
-              _currentDuration = d;
-              emit(VoicePlaybackPlaying(messageId, _currentPosition, d));
-            }
-          });
-          await _player.play(DeviceFileSource(localPath));
-          emit(VoicePlaybackPlaying(messageId, Duration.zero, _currentDuration));
+          await _player.setAudioSource(
+            AudioSource.uri(Uri.file(localPath)),
+            initialPosition: Duration.zero,
+            preload: true,
+          );
+          await _player.play();
+          final duration = _player.duration ?? Duration.zero;
+          emit(VoicePlaybackPlaying(messageId, Duration.zero, duration));
         } catch (e) {
           _playingMessageId = null;
           AppLogger.error('Voice playback failed', e);
@@ -140,10 +158,9 @@ class VoicePlaybackCubit extends Cubit<VoicePlaybackState> {
 
   @override
   Future<void> close() async {
+    await _eventSub?.cancel();
     await _stateSub?.cancel();
-    await _positionSub?.cancel();
-    await _durationSub?.cancel();
-    _player.dispose();
+    await _player.dispose();
     return super.close();
   }
 }

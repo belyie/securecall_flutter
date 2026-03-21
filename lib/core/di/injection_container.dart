@@ -184,13 +184,17 @@ void _initDataSources() {
   );
 
   sl.registerLazySingleton<MediaRemoteDataSource>(
-    () => MediaRemoteDataSourceImpl(sl<DioClient>(), sl<KeysRemoteDataSource>()),
+    () => MediaRemoteDataSourceImpl(
+      sl<DioClient>(),
+      sl<KeysRemoteDataSource>(),
+      sl<SecureStorageService>(),
+    ),
   );
 }
 
 void _initServices() {
   sl.registerLazySingleton<KeysUploadService>(
-    () => KeysUploadService(sl<KeysRemoteDataSource>()),
+    () => KeysUploadService(sl<KeysRemoteDataSource>(), sl<SecureStorageService>()),
   );
 }
 

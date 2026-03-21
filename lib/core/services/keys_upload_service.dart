@@ -3,13 +3,15 @@ import 'dart:convert';
 import '../crypto/keys.dart';
 import '../utils/logger.dart';
 import '../../data/datasources/remote/keys_remote_datasource.dart';
+import '../../data/datasources/local/secure_storage_service.dart';
 
 /// Uploads user's prekey bundle to server so others can fetch keys for E2E encryption.
 /// Must be called after login so recipient can receive voice/media messages.
 class KeysUploadService {
   final KeysRemoteDataSource _keysDataSource;
+  final SecureStorageService _secureStorage;
 
-  KeysUploadService(this._keysDataSource);
+  KeysUploadService(this._keysDataSource, this._secureStorage);
 
   static const _signedPreKeyId = 1;
   static const _oneTimePreKeyStartId = 100;
@@ -30,11 +32,23 @@ class KeysUploadService {
 
       final identityPublicKey = await identityKeyPair.getDHPublicKey();
       final identityPrivateKey = await identityKeyPair.dhKey.getPrivateKeyBytes();
+      final signedPreKeyPublic = await signedPreKey.getPublicKeyBytes();
+      final signedPreKeyPrivate = await signedPreKey.keyPair.getPrivateKeyBytes();
+
+      await _secureStorage.saveIdentityKeyPair(
+        publicKey: identityPublicKey,
+        privateKey: identityPrivateKey,
+      );
+      await _secureStorage.savePreKeyPair(
+        keyId: _signedPreKeyId,
+        publicKey: signedPreKeyPublic,
+        privateKey: signedPreKeyPrivate,
+      );
 
       final bundle = {
         'identity_public_key': base64Encode(identityPublicKey),
         'identity_private_key_encrypted': base64Encode(identityPrivateKey),
-        'prekey_public_key': base64Encode(await signedPreKey.getPublicKeyBytes()),
+        'prekey_public_key': base64Encode(signedPreKeyPublic),
         'prekey_id': _signedPreKeyId,
         'prekey_signature': base64Encode(signedPreKey.signature),
         'one_time_prekeys': [

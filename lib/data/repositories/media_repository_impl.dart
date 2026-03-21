@@ -44,7 +44,9 @@ class MediaRepositoryImpl implements MediaRepository {
     } on AppException catch (e) {
       return Left(ServerFailure(message: e.message));
     } catch (e) {
-      return Left(ServerFailure(message: e.toString()));
+      return Left(ServerFailure(
+        message: e is FormatException ? 'Invalid media format' : e.toString(),
+      ));
     }
   }
 }
