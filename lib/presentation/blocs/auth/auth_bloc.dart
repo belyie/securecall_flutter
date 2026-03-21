@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/utils/logger.dart';
 import '../../../core/network/signaling_client.dart';
 import '../../../core/auth/token_manager.dart';
+import '../../../core/services/keys_upload_service.dart';
 import '../../../domain/usecases/auth/login_usecase.dart';
 import '../../../domain/usecases/auth/register_usecase.dart';
 import '../../../domain/usecases/auth/logout_usecase.dart';
@@ -17,6 +18,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   final GetCurrentUserUseCase getCurrentUserUseCase;
   final SignalingClient _signaling;
   final TokenManager _tokenManager;
+  final KeysUploadService _keysUploadService;
 
   AuthBloc({
     required this.loginUseCase,
@@ -25,8 +27,10 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     required this.getCurrentUserUseCase,
     required SignalingClient signaling,
     required TokenManager tokenManager,
+    required KeysUploadService keysUploadService,
   })  : _signaling = signaling,
         _tokenManager = tokenManager,
+        _keysUploadService = keysUploadService,
         super(const AuthState.initial()) {
     on<AuthCheckRequested>(_onAuthCheckRequested);
     on<AuthLoginRequested>(_onLoginRequested);
@@ -161,13 +165,15 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     emit(AuthState.sessionExpired(event.reason));
   }
   
-  /// Connect to signaling server after authentication
+  /// Connect to signaling server and upload keys after authentication
   Future<void> _connectSignaling() async {
     try {
       final token = await _tokenManager.getValidToken();
       if (token != null) {
         await _signaling.connect(token);
         AppLogger.info('Signaling client connected');
+        // Upload prekey bundle so others can send E2E-encrypted media/voice
+        await _keysUploadService.ensureKeysUploaded();
       }
     } catch (e) {
       AppLogger.error('Failed to connect signaling client', e);

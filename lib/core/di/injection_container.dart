@@ -30,6 +30,7 @@ import '../../domain/usecases/message/mark_conversation_as_read_usecase.dart';
 import '../../domain/usecases/message/get_conversation_list_usecase.dart';
 import '../../domain/usecases/message/get_call_history_usecase.dart';
 import '../../core/services/voice_record_service.dart';
+import '../../core/services/keys_upload_service.dart';
 import '../../presentation/blocs/auth/auth_bloc.dart';
 import '../../presentation/blocs/voice_record/voice_record_cubit.dart';
 import '../../presentation/blocs/auth/auth_event.dart';
@@ -60,6 +61,9 @@ Future<void> initDependencies() async {
   
   // Data sources
   _initDataSources();
+  
+  // Services (depends on data sources)
+  _initServices();
   
   // Token Manager (depends on data sources)
   _initTokenManager();
@@ -184,6 +188,12 @@ void _initDataSources() {
   );
 }
 
+void _initServices() {
+  sl.registerLazySingleton<KeysUploadService>(
+    () => KeysUploadService(sl<KeysRemoteDataSource>()),
+  );
+}
+
 void _initRepositories() {
   sl.registerLazySingleton<AuthRepository>(
     () => AuthRepositoryImpl(
@@ -239,6 +249,7 @@ void _initBlocs() {
       getCurrentUserUseCase: sl(),
       signaling: sl(),
       tokenManager: sl(),
+      keysUploadService: sl(),
     ),
   );
 

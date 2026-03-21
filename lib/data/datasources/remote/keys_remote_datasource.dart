@@ -6,6 +6,7 @@ import 'dio_client.dart';
 
 abstract class KeysRemoteDataSource {
   Future<Uint8List> getPublicKey(String userId);
+  Future<void> uploadPreKeyBundle(Map<String, dynamic> bundle);
 }
 
 class KeysRemoteDataSourceImpl implements KeysRemoteDataSource {
@@ -54,6 +55,20 @@ class KeysRemoteDataSourceImpl implements KeysRemoteDataSource {
         );
       }
       return publicKey;
+    } on AppException {
+      rethrow;
+    } catch (e) {
+      throw ServerException(message: e.toString());
+    }
+  }
+
+  @override
+  Future<void> uploadPreKeyBundle(Map<String, dynamic> bundle) async {
+    try {
+      await _dioClient.post<Map<String, dynamic>>(
+        '/api/v1/keys',
+        data: bundle,
+      );
     } on AppException {
       rethrow;
     } catch (e) {
