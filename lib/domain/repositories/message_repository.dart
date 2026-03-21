@@ -17,6 +17,8 @@ abstract class MessageRepository {
   Future<Either<Failure, MessageEntity>> sendMessage({
     required String peerId,
     required String content,
+    String? mediaFileId,
+    String? messageType,
   });
 
   /// Mark all messages from a peer as read

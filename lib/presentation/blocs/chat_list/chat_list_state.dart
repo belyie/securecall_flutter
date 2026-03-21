@@ -31,9 +31,8 @@ class ChatListState extends Equatable {
         conversations = const [],
         errorMessage = null;
 
-  const ChatListState.loaded(List<ConversationEntity> conversations)
+  const ChatListState.loaded(this.conversations)
       : status = ChatListStatus.loaded,
-        conversations = conversations,
         errorMessage = null;
 
   const ChatListState.error(String message)

@@ -7,7 +7,9 @@ import '../../../core/utils/logger.dart';
 import '../../../domain/entities/message_entity.dart';
 import '../../../domain/usecases/message/get_messages_usecase.dart';
 import '../../../domain/usecases/message/mark_conversation_as_read_usecase.dart';
+import '../../../domain/entities/message_type.dart';
 import '../../../domain/usecases/message/send_message_usecase.dart';
+import '../../../domain/usecases/message/send_voice_message_usecase.dart';
 import 'chat_message.dart';
 import 'chat_event.dart';
 import 'chat_state.dart';
@@ -22,6 +24,7 @@ typedef OnConversationMarkedAsRead = void Function(String peerId);
 class ChatBloc extends Bloc<ChatEvent, ChatState> {
   final GetMessagesUseCase _getMessagesUseCase;
   final SendMessageUseCase _sendMessageUseCase;
+  final SendVoiceMessageUseCase _sendVoiceMessageUseCase;
   final MarkConversationAsReadUseCase _markConversationAsReadUseCase;
   final SignalingClient _signaling;
   final OnMessageSent? _onMessageSent;
@@ -33,6 +36,7 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
   ChatBloc({
     required GetMessagesUseCase getMessagesUseCase,
     required SendMessageUseCase sendMessageUseCase,
+    required SendVoiceMessageUseCase sendVoiceMessageUseCase,
     required MarkConversationAsReadUseCase markConversationAsReadUseCase,
     required SignalingClient signaling,
     OnMessageSent? onMessageSent,
@@ -40,6 +44,7 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     String? currentUserId,
   })  : _getMessagesUseCase = getMessagesUseCase,
         _sendMessageUseCase = sendMessageUseCase,
+        _sendVoiceMessageUseCase = sendVoiceMessageUseCase,
         _markConversationAsReadUseCase = markConversationAsReadUseCase,
         _signaling = signaling,
         _onMessageSent = onMessageSent,
@@ -48,6 +53,7 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
         super(const ChatState.initial()) {
     on<ChatMessagesLoadRequested>(_onMessagesLoadRequested);
     on<ChatMessageSendRequested>(_onMessageSendRequested);
+    on<ChatVoiceMessageSendRequested>(_onVoiceMessageSendRequested);
     on<ChatMessageReceived>(_onMessageReceived);
     on<ChatScrollToBottomRequested>(_onScrollToBottomRequested);
     _initSignaling();
@@ -56,12 +62,15 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
   void _initSignaling() {
     _signalingSubscription = _signaling.messages.listen((message) {
       if (message.type == SignalingMessageType.chatMessage) {
-        final base64Content = (message.payload as Map<String, dynamic>?)?['content'] as String? ?? '';
+        final payload = message.payload as Map<String, dynamic>?;
+        final base64Content = payload?['content'] as String? ?? '';
         final decodedContent = _decodeBase64Content(base64Content);
         add(ChatMessageReceived(
           from: message.from ?? 'unknown',
           content: decodedContent,
           timestamp: message.timestamp,
+          mediaFileId: payload?['media_file_id'] as String?,
+          messageType: payload?['message_type'] as String?,
         ));
       }
     });
@@ -87,6 +96,8 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
       isMe: isMe,
       isDelivered: entity.isDelivered,
       isRead: entity.isRead,
+      messageType: entity.messageType,
+      mediaFileId: entity.mediaFileId,
     );
   }
 
@@ -180,6 +191,53 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     );
   }
 
+  Future<void> _onVoiceMessageSendRequested(
+    ChatVoiceMessageSendRequested event,
+    Emitter<ChatState> emit,
+  ) async {
+    final timestamp = DateTime.now();
+    final tempId = 'temp_${timestamp.millisecondsSinceEpoch}';
+    final tempMessage = ChatMessage(
+      id: tempId,
+      senderId: _currentUserId ?? 'me',
+      content: '',
+      timestamp: timestamp,
+      isMe: true,
+      messageType: MessageType.voice,
+      mediaFileId: null,
+    );
+    if (!emit.isDone) emit(ChatState.loaded([...state.messages, tempMessage]));
+
+    final result = await _sendVoiceMessageUseCase(SendVoiceMessageParams(
+      peerId: event.peerId,
+      filePath: event.filePath,
+    ));
+
+    result.fold(
+      (failure) {
+        if (!emit.isDone) {
+          final withoutFailed = state.messages.where((m) => !m.id.startsWith('temp_')).toList();
+          emit(ChatState.loaded(withoutFailed));
+          emit(ChatState.error(ErrorFormatter.format(failure.message)));
+        }
+      },
+      (savedEntity) {
+        _signaling.sendChatMessage(
+          event.peerId,
+          '',
+          additionalPayload: {
+            'media_file_id': savedEntity.mediaFileId,
+            'message_type': 'voice',
+          },
+        );
+        final savedMessage = _entityToChatMessage(savedEntity);
+        final updated = state.messages.map((m) => m.id == tempId ? savedMessage : m).toList();
+        if (!emit.isDone) emit(ChatState.loaded(updated));
+        _onMessageSent?.call(event.peerId, 'Voice message', timestamp);
+      },
+    );
+  }
+
   void _onScrollToBottomRequested(
     ChatScrollToBottomRequested event,
     Emitter<ChatState> emit,
@@ -197,8 +255,13 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     final messageTimestamp = DateTime.fromMillisecondsSinceEpoch(event.timestamp * 1000);
     final messageId = 'ws_${event.timestamp}_${event.from}';
     if (state.messages.any((m) => m.id == messageId)) return;
+    final msgType = MessageTypeX.fromString(event.messageType);
     final duplicateExists = state.messages.any((m) {
-      if (m.senderId != event.from || m.content != event.content) return false;
+      if (m.senderId != event.from) return false;
+      if (msgType == MessageType.voice && event.mediaFileId != null) {
+        return m.mediaFileId == event.mediaFileId;
+      }
+      if (m.content != event.content) return false;
       return m.timestamp.difference(messageTimestamp).inSeconds.abs() < 5;
     });
     if (duplicateExists) return;
@@ -209,6 +272,8 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
       timestamp: messageTimestamp,
       isMe: false,
       isDelivered: true,
+      messageType: msgType,
+      mediaFileId: event.mediaFileId,
     );
     emit(ChatState.loaded([...state.messages, message]));
   }

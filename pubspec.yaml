@@ -41,7 +41,6 @@ dependencies:
   # UI
   cupertino_icons: ^1.0.6
   cached_network_image: ^3.3.0
-  image_picker: ^1.0.0
   
   # Utilities
   uuid: ^4.2.0
@@ -58,7 +57,7 @@ dependencies:
   permission_handler: ^11.3.1
   
   # Audio
-  record: ^5.1.0
+  record: ^6.2.0
   path_provider: ^2.1.0
   audioplayers: ^6.1.0
   

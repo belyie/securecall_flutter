@@ -11,7 +11,12 @@ abstract class MessageRemoteDataSource {
   Future<List<Map<String, dynamic>>> getMessages(String peerId, {int limit = 50, int? before});
   
   /// Send a message to a peer
-  Future<Map<String, dynamic>> sendMessage(String peerId, String content);
+  Future<Map<String, dynamic>> sendMessage(
+    String peerId,
+    String content, {
+    String? mediaFileId,
+    String? messageType,
+  });
   
   /// Mark all messages from a peer as read
   Future<void> markConversationAsRead(String peerId);
@@ -95,18 +100,24 @@ class MessageRemoteDataSourceImpl implements MessageRemoteDataSource {
   }
 
   @override
-  Future<Map<String, dynamic>> sendMessage(String peerId, String content) async {
+  Future<Map<String, dynamic>> sendMessage(
+    String peerId,
+    String content, {
+    String? mediaFileId,
+    String? messageType,
+  }) async {
     try {
-      // Encode content to base64 (server expects base64-encoded encrypted content)
-      // For now, we encode plain text as base64. In production, content should be encrypted first.
       final base64Content = base64Encode(utf8.encode(content));
-      
+      final data = <String, dynamic>{
+        'peer_id': peerId,
+        'content': base64Content,
+        if (mediaFileId != null) 'media_file_id': mediaFileId,
+        if (messageType != null) 'message_type': messageType,
+      };
+
       final response = await _dioClient.post<Map<String, dynamic>>(
         '/api/v1/messages',
-        data: {
-          'peer_id': peerId,
-          'content': base64Content,
-        },
+        data: data,
       );
 
       if (response.data == null) {

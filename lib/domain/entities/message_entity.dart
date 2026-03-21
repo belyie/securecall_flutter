@@ -1,6 +1,6 @@
 import 'package:equatable/equatable.dart';
+import 'message_type.dart';
 
-/// Domain entity for a chat message (no presentation concerns like isMe)
 class MessageEntity extends Equatable {
   final String id;
   final String senderId;
@@ -9,6 +9,8 @@ class MessageEntity extends Equatable {
   final DateTime timestamp;
   final bool isDelivered;
   final bool isRead;
+  final MessageType messageType;
+  final String? mediaFileId;
 
   const MessageEntity({
     required this.id,
@@ -18,8 +20,23 @@ class MessageEntity extends Equatable {
     required this.timestamp,
     this.isDelivered = false,
     this.isRead = false,
+    this.messageType = MessageType.text,
+    this.mediaFileId,
   });
 
+  bool get isVoice => messageType == MessageType.voice;
+
   @override
-  List<Object?> get props => [id, senderId, recipientId, content, timestamp, isDelivered, isRead];
+  List<Object?> get props => [
+        id,
+        senderId,
+        recipientId,
+        content,
+        timestamp,
+        isDelivered,
+        isRead,
+        messageType,
+        mediaFileId,
+      ];
 }
+

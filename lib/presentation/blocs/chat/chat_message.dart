@@ -1,4 +1,5 @@
-/// Chat message presentation model (UI layer)
+import '../../../domain/entities/message_type.dart';
+
 class ChatMessage {
   final String id;
   final String senderId;
@@ -7,6 +8,8 @@ class ChatMessage {
   final bool isMe;
   final bool isDelivered;
   final bool isRead;
+  final MessageType messageType;
+  final String? mediaFileId;
 
   ChatMessage({
     required this.id,
@@ -16,7 +19,11 @@ class ChatMessage {
     required this.isMe,
     this.isDelivered = false,
     this.isRead = false,
+    this.messageType = MessageType.text,
+    this.mediaFileId,
   });
+
+  bool get isVoice => messageType == MessageType.voice;
 
   ChatMessage copyWith({
     String? id,
@@ -26,6 +33,8 @@ class ChatMessage {
     bool? isMe,
     bool? isDelivered,
     bool? isRead,
+    MessageType? messageType,
+    String? mediaFileId,
   }) {
     return ChatMessage(
       id: id ?? this.id,
@@ -35,6 +44,8 @@ class ChatMessage {
       isMe: isMe ?? this.isMe,
       isDelivered: isDelivered ?? this.isDelivered,
       isRead: isRead ?? this.isRead,
+      messageType: messageType ?? this.messageType,
+      mediaFileId: mediaFileId ?? this.mediaFileId,
     );
   }
 }

@@ -6,6 +6,9 @@ import '../../blocs/chat/chat_bloc.dart';
 import '../../blocs/chat/chat_event.dart';
 import '../../blocs/chat/chat_message.dart';
 import '../../blocs/chat/chat_state.dart';
+import '../../blocs/voice_record/voice_record_cubit.dart';
+import '../../widgets/chat/chat_input_field.dart';
+import '../../widgets/chat/voice_message_bubble.dart';
 
 /// Chat screen with its own state and bloc initialization
 class ChatScreen extends StatefulWidget {
@@ -79,21 +82,34 @@ class _ChatScreenState extends State<ChatScreen> {
     final chatBloc = context.read<ChatBloc>();
     final callBloc = context.read<CallBloc>();
 
-    return BlocListener<ChatBloc, ChatState>(
-      listener: (context, state) {
-        // Scroll to bottom on initial load or when a new incoming message is added at the end.
-        // Do not scroll when we prepend older messages (lazy load).
-        if (state.status != ChatStatus.loaded || state.messages.isEmpty) {
-          _previousMessageCount = state.messages.length;
-          return;
-        }
-        final count = state.messages.length;
-        // Initial load, or exactly one new message at the end (incoming) -> scroll. Lazy load adds many at top -> don't scroll.
-        final shouldScroll = _previousMessageCount == 0 ||
-            (count == _previousMessageCount + 1 && !state.messages.last.isMe);
-        _previousMessageCount = count;
-        if (shouldScroll) _scrollToBottom();
-      },
+    return MultiBlocListener(
+      listeners: [
+        BlocListener<ChatBloc, ChatState>(
+          listener: (context, state) {
+            if (state.status != ChatStatus.loaded || state.messages.isEmpty) {
+              _previousMessageCount = state.messages.length;
+              return;
+            }
+            final count = state.messages.length;
+            final shouldScroll = _previousMessageCount == 0 ||
+                (count == _previousMessageCount + 1 && !state.messages.last.isMe);
+            _previousMessageCount = count;
+            if (shouldScroll) _scrollToBottom();
+          },
+        ),
+        BlocListener<VoiceRecordCubit, VoiceRecordState>(
+          listener: (context, state) {
+            if (state is VoiceRecordStopped) {
+              chatBloc.add(ChatVoiceMessageSendRequested(
+                peerId: widget.peerId,
+                filePath: state.filePath,
+              ));
+              context.read<VoiceRecordCubit>().reset();
+              _scrollToBottom();
+            }
+          },
+        ),
+      ],
       child: BlocBuilder<ChatBloc, ChatState>(
         builder: (context, state) {
         return Scaffold(
@@ -212,9 +228,10 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ),
               // Input field
-                _InputField(
+                ChatInputField(
                   messageController: _messageController,
                   onSendMessage: () => _sendMessage(chatBloc),
+                  peerId: widget.peerId,
                 ),
               ],
             ),
@@ -320,10 +337,15 @@ class _MessagesList extends StatelessWidget {
                   ),
                 ),
               ),
-            _MessageBubble(
-              message: message,
-              onFormatTime: onFormatTime,
-            ),
+            message.isVoice && message.mediaFileId != null
+                ? VoiceMessageBubble(
+                    message: message,
+                    onFormatTime: onFormatTime,
+                  )
+                : _MessageBubble(
+                    message: message,
+                    onFormatTime: onFormatTime,
+                  ),
           ],
         );
       },
@@ -367,7 +389,9 @@ class _MessageBubble extends StatelessWidget {
             Text(
               message.content,
               style: TextStyle(
-                color: message.isMe ? Colors.white : Colors.white,
+                color: message.isMe
+                    ? Colors.white
+                    : Theme.of(context).colorScheme.onSurface,
               ),
             ),
             const SizedBox(height: 4),
@@ -406,73 +430,3 @@ class _MessageBubble extends StatelessWidget {
   }
 }
 
-class _InputField extends StatelessWidget {
-  final TextEditingController messageController;
-  final VoidCallback onSendMessage;
-
-  const _InputField({
-    required this.messageController,
-    required this.onSendMessage,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        border: Border(
-          top: BorderSide(
-            color: Colors.grey[800]!,
-            width: 0.5,
-          ),
-        ),
-      ),
-      child: SafeArea(
-        child: Row(
-          children: [
-            IconButton(
-              icon: const Icon(Icons.attach_file),
-              onPressed: () {
-                // TODO: Attach file
-              },
-            ),
-            Expanded(
-              child: TextField(
-                controller: messageController,
-                decoration: InputDecoration(
-                  hintText: 'Message',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(24),
-                    borderSide: BorderSide.none,
-                  ),
-                  filled: true,
-                  fillColor: Theme.of(context).colorScheme.surface,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 10,
-                  ),
-                ),
-                textCapitalization: TextCapitalization.sentences,
-                minLines: 1,
-                maxLines: 5,
-                onSubmitted: (_) => onSendMessage(),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primary,
-                shape: BoxShape.circle,
-              ),
-              child: IconButton(
-                icon: const Icon(Icons.send, color: Colors.white),
-                onPressed: onSendMessage,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}

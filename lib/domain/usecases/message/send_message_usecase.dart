@@ -16,6 +16,8 @@ class SendMessageUseCase implements UseCase<MessageEntity, SendMessageParams> {
     return _repository.sendMessage(
       peerId: params.peerId,
       content: params.content,
+      mediaFileId: params.mediaFileId,
+      messageType: params.messageType,
     );
   }
 }
@@ -23,12 +25,16 @@ class SendMessageUseCase implements UseCase<MessageEntity, SendMessageParams> {
 class SendMessageParams extends Equatable {
   final String peerId;
   final String content;
+  final String? mediaFileId;
+  final String? messageType;
 
   const SendMessageParams({
     required this.peerId,
     required this.content,
+    this.mediaFileId,
+    this.messageType,
   });
 
   @override
-  List<Object?> get props => [peerId, content];
+  List<Object?> get props => [peerId, content, mediaFileId, messageType];
 }

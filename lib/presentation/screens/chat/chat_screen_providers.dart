@@ -3,14 +3,18 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/di/injection_container.dart' as di;
 import '../../../core/network/signaling_client.dart';
 import '../../../domain/entities/conversation_entity.dart';
+import '../../../domain/repositories/media_repository.dart';
 import '../../../domain/usecases/message/get_messages_usecase.dart';
-import '../../../domain/usecases/message/send_message_usecase.dart';
 import '../../../domain/usecases/message/mark_conversation_as_read_usecase.dart';
+import '../../../domain/usecases/message/send_message_usecase.dart';
+import '../../../domain/usecases/message/send_voice_message_usecase.dart';
 import '../../blocs/call/call_bloc.dart';
 import '../../blocs/chat/chat_bloc.dart';
 import '../../blocs/chat/chat_event.dart';
 import '../../blocs/chat_list/chat_list_bloc.dart';
 import '../../blocs/chat_list/chat_list_event.dart';
+import '../../blocs/voice_playback/voice_playback_cubit.dart';
+import '../../blocs/voice_record/voice_record_cubit.dart';
 import 'chat_screen.dart';
 
 /// Widget that provides all necessary BLoCs for ChatScreen
@@ -35,6 +39,7 @@ class ChatScreenProviders extends StatelessWidget {
             final chatBloc = ChatBloc(
               getMessagesUseCase: di.sl<GetMessagesUseCase>(),
               sendMessageUseCase: di.sl<SendMessageUseCase>(),
+              sendVoiceMessageUseCase: di.sl<SendVoiceMessageUseCase>(),
               markConversationAsReadUseCase: di.sl<MarkConversationAsReadUseCase>(),
               signaling: di.sl<SignalingClient>(),
               currentUserId: currentUserId,
@@ -58,6 +63,12 @@ class ChatScreenProviders extends StatelessWidget {
         ),
         BlocProvider<CallBloc>(
           create: (_) => di.sl<CallBloc>(),
+        ),
+        BlocProvider<VoiceRecordCubit>(
+          create: (_) => di.sl<VoiceRecordCubit>(),
+        ),
+        BlocProvider<VoicePlaybackCubit>(
+          create: (_) => VoicePlaybackCubit(di.sl<MediaRepository>()),
         ),
       ],
       child: ChatScreen(

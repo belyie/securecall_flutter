@@ -6,6 +6,7 @@ import '../../core/error/failures.dart';
 import '../../domain/entities/call_entity.dart';
 import '../../domain/entities/conversation_entity.dart';
 import '../../domain/entities/message_entity.dart';
+import '../../domain/entities/message_type.dart';
 import '../../domain/repositories/message_repository.dart';
 import '../datasources/remote/message_remote_datasource.dart';
 
@@ -44,6 +45,8 @@ class MessageRepositoryImpl implements MessageRepository {
         : DateTime.fromMillisecondsSinceEpoch((createdAt as int?) ?? 0);
     final rawContent = json['content'] as String? ?? '';
     final content = _decodeContent(rawContent);
+    final messageType = MessageTypeX.fromString(json['message_type'] as String?);
+    final mediaFileId = json['media_file_id'] as String?;
     return MessageEntity(
       id: json['id']?.toString() ?? '',
       senderId: senderId,
@@ -52,6 +55,8 @@ class MessageRepositoryImpl implements MessageRepository {
       timestamp: timestamp,
       isDelivered: json['delivered'] as bool? ?? true,
       isRead: json['read'] as bool? ?? false,
+      messageType: messageType,
+      mediaFileId: mediaFileId,
     );
   }
 
@@ -68,9 +73,16 @@ class MessageRepositoryImpl implements MessageRepository {
   Future<Either<Failure, MessageEntity>> sendMessage({
     required String peerId,
     required String content,
+    String? mediaFileId,
+    String? messageType,
   }) async {
     try {
-      final json = await _remoteDataSource.sendMessage(peerId, content);
+      final json = await _remoteDataSource.sendMessage(
+        peerId,
+        content,
+        mediaFileId: mediaFileId,
+        messageType: messageType,
+      );
       return Right(_mapToMessageEntity(json));
     } on ServerException catch (e) {
       return Left(ServerFailure(message: e.message, code: e.statusCode));

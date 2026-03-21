@@ -107,7 +107,7 @@ class AuthRepositoryImpl implements AuthRepository {
       if (password.length < 8) {
         return const Left(AuthFailure(message: 'Password must be at least 8 characters', code: 400));
       }
-      if (name.trim().isEmpty || name.trim().length < 1) {
+      if (name.trim().isEmpty || name.trim().isEmpty) {
         return const Left(AuthFailure(message: 'Name is required', code: 400));
       }
 

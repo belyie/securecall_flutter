@@ -41,7 +41,7 @@ class CallUiBloc extends Bloc<CallUiEvent, CallUiState> {
     const p = 16.0;
     final top = topSafe + p;
     final bottom = screenSize.height - pipSize.height - bottomSafe - p;
-    final left = p;
+    const left = p;
     final right = screenSize.width - pipSize.width - p;
     final corners = [
       Offset(right, top),

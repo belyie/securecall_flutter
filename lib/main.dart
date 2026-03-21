@@ -44,16 +44,11 @@ class SecureCallApp extends StatelessWidget {
         BlocProvider<AuthBloc>(
           create: (_) {
             final authBloc = di.sl<AuthBloc>();
-            // Set reference for force logout from TokenManager
             di.setAuthBlocReference(authBloc);
-            // Check auth status on start
             authBloc.add(const AuthCheckRequested());
             return authBloc;
           },
         ),
-        // CallBloc is provided per screen as it needs to be recreated
-        // ChatBloc is provided per screen as it needs to be recreated
-        // UserBloc is provided per dialog as it needs to be recreated
       ],
       child: MaterialApp(
         title: AppStrings.appName,

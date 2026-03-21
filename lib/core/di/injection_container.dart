@@ -4,13 +4,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/datasources/remote/dio_client.dart';
 import '../../data/datasources/local/secure_storage_service.dart';
 import '../../data/datasources/remote/auth_remote_datasource.dart';
+import '../../data/datasources/remote/keys_remote_datasource.dart';
+import '../../data/datasources/remote/media_remote_datasource.dart';
 import '../../data/datasources/remote/message_remote_datasource.dart';
 import '../../data/datasources/remote/contact_remote_datasource.dart';
 import '../../data/repositories/auth_repository_impl.dart';
 import '../../data/repositories/contact_repository_impl.dart';
+import '../../data/repositories/media_repository_impl.dart';
 import '../../data/repositories/message_repository_impl.dart';
 import '../../domain/repositories/auth_repository.dart';
 import '../../domain/repositories/contact_repository.dart';
+import '../../domain/repositories/media_repository.dart';
 import '../../domain/repositories/message_repository.dart';
 import '../../domain/usecases/auth/login_usecase.dart';
 import '../../domain/usecases/auth/register_usecase.dart';
@@ -21,10 +25,13 @@ import '../../domain/usecases/contact/add_contact_usecase.dart';
 import '../../domain/usecases/contact/remove_contact_usecase.dart';
 import '../../domain/usecases/message/get_messages_usecase.dart';
 import '../../domain/usecases/message/send_message_usecase.dart';
+import '../../domain/usecases/message/send_voice_message_usecase.dart';
 import '../../domain/usecases/message/mark_conversation_as_read_usecase.dart';
 import '../../domain/usecases/message/get_conversation_list_usecase.dart';
 import '../../domain/usecases/message/get_call_history_usecase.dart';
+import '../../core/services/voice_record_service.dart';
 import '../../presentation/blocs/auth/auth_bloc.dart';
+import '../../presentation/blocs/voice_record/voice_record_cubit.dart';
 import '../../presentation/blocs/auth/auth_event.dart';
 import '../../presentation/blocs/call/call_bloc.dart';
 import '../../presentation/blocs/chat_list/chat_list_bloc.dart';
@@ -167,6 +174,14 @@ void _initDataSources() {
   sl.registerLazySingleton<ContactRemoteDataSource>(
     () => ContactRemoteDataSourceImpl(sl<DioClient>()),
   );
+
+  sl.registerLazySingleton<KeysRemoteDataSource>(
+    () => KeysRemoteDataSourceImpl(sl<DioClient>()),
+  );
+
+  sl.registerLazySingleton<MediaRemoteDataSource>(
+    () => MediaRemoteDataSourceImpl(sl<DioClient>(), sl<KeysRemoteDataSource>()),
+  );
 }
 
 void _initRepositories() {
@@ -188,6 +203,10 @@ void _initRepositories() {
   sl.registerLazySingleton<MessageRepository>(
     () => MessageRepositoryImpl(sl<MessageRemoteDataSource>()),
   );
+
+  sl.registerLazySingleton<MediaRepository>(
+    () => MediaRepositoryImpl(sl<MediaRemoteDataSource>()),
+  );
 }
 
 void _initUseCases() {
@@ -205,6 +224,7 @@ void _initUseCases() {
   // Message use cases
   sl.registerLazySingleton(() => GetMessagesUseCase(sl()));
   sl.registerLazySingleton(() => SendMessageUseCase(sl()));
+  sl.registerLazySingleton(() => SendVoiceMessageUseCase(sl<MediaRepository>(), sl<MessageRepository>()));
   sl.registerLazySingleton(() => MarkConversationAsReadUseCase(sl()));
   sl.registerLazySingleton(() => GetConversationListUseCase(sl()));
   sl.registerLazySingleton(() => GetCallHistoryUseCase(sl()));
@@ -228,6 +248,14 @@ void _initBlocs() {
   );
 
   // ChatBloc is created per-screen in UI, not here
+
+  sl.registerFactory<VoiceRecordService>(() => VoiceRecordService());
+  sl.registerFactory<VoiceRecordCubit>(
+    () => VoiceRecordCubit(
+      recordService: sl<VoiceRecordService>(),
+      permissionService: sl<PermissionService>(),
+    ),
+  );
 
   sl.registerFactory(
     () => UserBloc(
