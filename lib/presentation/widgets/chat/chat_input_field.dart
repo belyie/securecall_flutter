@@ -35,17 +35,28 @@ class ChatInputField extends StatelessWidget {
                   final isRecording = recordState is VoiceRecordRecording;
                   return GestureDetector(
                     onLongPressStart: (_) {
-                      context.read<VoiceRecordCubit>().start();
+                      if (!isRecording) {
+                        context.read<VoiceRecordCubit>().start();
+                      }
                     },
                     onLongPressEnd: (_) {
-                      context.read<VoiceRecordCubit>().stop();
+                      if (isRecording) {
+                        context.read<VoiceRecordCubit>().stop();
+                      }
+                    },
+                    onTap: () {
+                      if (isRecording) {
+                        context.read<VoiceRecordCubit>().stop();
+                      }
                     },
                     child: IconButton(
                       icon: Icon(
                         isRecording ? Icons.stop : Icons.mic,
                         color: isRecording ? Colors.red : null,
                       ),
-                      onPressed: null,
+                      onPressed: isRecording
+                          ? () => context.read<VoiceRecordCubit>().stop()
+                          : null,
                     ),
                   );
                 },
