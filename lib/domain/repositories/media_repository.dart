@@ -7,5 +7,8 @@ abstract class MediaRepository {
     required String recipientId,
     required String fileType,
   });
-  Future<Either<Failure, String>> downloadToCache(String mediaFileId);
+  Future<Either<Failure, String>> downloadToCache(
+    String mediaFileId, {
+    bool isFromMe = false,
+  });
 }

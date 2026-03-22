@@ -31,6 +31,7 @@ import '../../domain/usecases/message/get_conversation_list_usecase.dart';
 import '../../domain/usecases/message/get_call_history_usecase.dart';
 import '../../core/services/voice_record_service.dart';
 import '../../core/services/keys_upload_service.dart';
+import '../../core/services/sent_voice_cache.dart';
 import '../../presentation/blocs/auth/auth_bloc.dart';
 import '../../presentation/blocs/voice_record/voice_record_cubit.dart';
 import '../../presentation/blocs/auth/auth_event.dart';
@@ -196,6 +197,8 @@ void _initServices() {
   sl.registerLazySingleton<KeysUploadService>(
     () => KeysUploadService(sl<KeysRemoteDataSource>(), sl<SecureStorageService>()),
   );
+
+  sl.registerLazySingleton<SentVoiceCache>(() => SentVoiceCache());
 }
 
 void _initRepositories() {
@@ -219,7 +222,7 @@ void _initRepositories() {
   );
 
   sl.registerLazySingleton<MediaRepository>(
-    () => MediaRepositoryImpl(sl<MediaRemoteDataSource>()),
+    () => MediaRepositoryImpl(sl<MediaRemoteDataSource>(), sl<SentVoiceCache>()),
   );
 }
 

@@ -71,10 +71,23 @@ class ChatScreenProviders extends StatelessWidget {
           create: (_) => VoicePlaybackCubit(di.sl<MediaRepository>()),
         ),
       ],
-      child: ChatScreen(
-        peerId: conversation.peerId!,
-        peerName: conversation.peerName!,
-        username: conversation.peerUsername ?? '',
+      child: BlocListener<VoicePlaybackCubit, VoicePlaybackState>(
+        listenWhen: (prev, next) => next is VoicePlaybackError,
+        listener: (context, state) {
+          if (state is VoicePlaybackError) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(state.message),
+                backgroundColor: Theme.of(context).colorScheme.error,
+              ),
+            );
+          }
+        },
+        child: ChatScreen(
+          peerId: conversation.peerId!,
+          peerName: conversation.peerName!,
+          username: conversation.peerUsername ?? '',
+        ),
       ),
     );
   }
